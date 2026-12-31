@@ -36,6 +36,12 @@ again. It does not touch your room scan: the game saves none, and only the heads
 can delete it (in its Space Setup settings). The wall screen shows how many walls
 and other surfaces the headset is reporting.
 
+## The web page
+
+It opens on a splash screen: **Play**, **Start in my room (AR)** on a headset,
+the default room or your own, one wall or all round, a new layout, music, and how
+to play. **Menu** (or Escape) brings it back and pauses the game.
+
 ## Controls
 
 | Action | Quest controllers | Keyboard | Gamepad |

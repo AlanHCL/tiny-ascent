@@ -10,13 +10,13 @@ import { createMusic } from './music.js';
 import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 import { packRoom, savedWalls } from './saved.js';
-import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone } from './myroom.js';
+import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone, prefersMine, preferMine } from './myroom.js';
 import { createRoomView } from './roomview.js';
 import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '12'; // shown on screen; raise it with each release
+const VERSION = '13'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -392,7 +392,10 @@ function updatePicking(xrFrame, input) {
     placeWall(aimed.wall, joinable, planes);
     // Keep the scan so this room can be played on the web page too.
     const scanned = aimed.wall.plane && packRoom(planes, head.toArray(), aimed.wall.plane);
-    if (scanned && saveRoom(scanned)) showMine = true;
+    if (scanned && saveRoom(scanned)) {
+      showMine = true;
+      preferMine(true);
+    }
     mode = 'playing';
     stage.visible = true;
     picker.visible = false;
@@ -479,6 +482,7 @@ async function enterAR() {
     stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
     showPreview();
+    openSplash();
   });
   // Recentring the headset moves the origin, so the wall has to be chosen again.
   renderer.xr.getReferenceSpace()?.addEventListener('reset', startPicking);
@@ -508,7 +512,7 @@ function showPreview() {
   placeWall(frames[0], frames, planes);
 }
 
-const showWalls = () => { $('walls').textContent = `Walls: ${allAround ? 'all round' : 'one'}`; };
+const showWalls = () => { $('walls').textContent = `Walls: ${allAround ? 'all round the room' : 'one'}`; };
 showWalls();
 $('walls').addEventListener('click', () => {
   allAround = !allAround;
@@ -516,12 +520,55 @@ $('walls').addEventListener('click', () => {
   if (!session) showPreview();
 });
 
-const panel = createRoomPanel({
-  isShowing: () => showMine,
-  onChange: (mine) => {
-    showMine = mine;
-    if (!session) showPreview();
-  },
+function showRoomChoice() {
+  const saved = loadRoom();
+  $('room-mine').disabled = !saved;
+  $('room-mine').setAttribute('aria-pressed', showMine && Boolean(saved));
+  $('room-default').setAttribute('aria-pressed', !(showMine && saved));
+  $('room-note').textContent = saved ? 'Your scanned room is saved in this browser.'
+    : 'To add your room, start AR on a Quest and choose a wall, or load a room file.';
+}
+
+function chooseRoom(mine) {
+  showMine = mine;
+  preferMine(mine);
+  if (!session) showPreview();
+  showRoomChoice();
+}
+
+const panel = createRoomPanel({ isShowing: () => showMine, onChange: chooseRoom });
+$('room-default').addEventListener('click', () => chooseRoom(false));
+$('room-mine').addEventListener('click', () => chooseRoom(true));
+
+// ---------- splash screen ----------
+
+const paused = () => !session && ['splash', 'saved', 'camera', 'crop'].some((id) => !$(id).hidden);
+
+function openSplash() {
+  $('splash').hidden = false;
+  $('topbar').hidden = $('pad').hidden = $('actions').hidden = true;
+  showRoomChoice();
+}
+
+function closeSplash() {
+  $('splash').hidden = true;
+  $('topbar').hidden = $('pad').hidden = $('actions').hidden = false;
+  $('play').textContent = 'Resume';
+  document.activeElement?.blur(); // so that Space jumps rather than pressing a hidden button
+}
+
+$('play').addEventListener('click', closeSplash);
+$('menu').addEventListener('click', openSplash);
+$('restart').addEventListener('click', () => { restart(); closeSplash(); });
+$('newlevel').addEventListener('click', () => {
+  seed++;
+  newLevel();
+  closeSplash();
+});
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || session) return;
+  if ($('splash').hidden) openSplash();
+  else closeSplash();
 });
 
 navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
@@ -533,8 +580,10 @@ navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
 // ---------- loop ----------
 
 const fromLink = takeRoomFromLink();
-showMine = Boolean(loadRoom());
+if (fromLink) preferMine(true);
+showMine = prefersMine();
 showPreview();
+openSplash();
 // On a phone, a room without photos asks for them straight away.
 if (showMine && isPhone() && (fromLink || !savedWalls(loadRoom()).some((w) => photoFor(w.key)))) panel.open();
 
@@ -562,15 +611,16 @@ renderer.setAnimationLoop((now, xrFrame) => {
   } else if (mode === 'picking') {
     if (xrFrame) updatePicking(xrFrame, input);
   } else {
-    if (input.newLevelPressed) {
+    const waiting = paused();
+    if (!waiting && input.newLevelPressed) {
       seed++;
       newLevel();
     }
-    if (input.restartPressed) restart();
+    if (!waiting && input.restartPressed) restart();
 
-    jumpQueued ||= input.jumpPressed;
-    attackQueued ||= input.attackPressed;
-    accumulator += dt;
+    jumpQueued = !waiting && (jumpQueued || input.jumpPressed);
+    attackQueued = !waiting && (attackQueued || input.attackPressed);
+    accumulator = waiting ? 0 : accumulator + dt;
     while (accumulator >= FIXED) {
       stepPlayer(player, { ...input, jumpPressed: jumpQueued, attackPressed: attackQueued }, level, FIXED);
       stepEnemies(enemies, player, FIXED);
@@ -585,12 +635,17 @@ renderer.setAnimationLoop((now, xrFrame) => {
     lightWall(place(character.root, player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.47 * inDoor)));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options'
-      : 'Arrows: move, up: door, down: drop  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
-    sign.setText(player.won
-      ? `You reached the top!\n${session ? 'Y: menu to play again' : 'R: play again   N: new level'}`
-      : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
-        ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}\n${controls}`);
+    const height = `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
+      ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}`;
+    // In AR the height floats above the wall; on the web page it sits in the top bar.
+    sign.visible = Boolean(session);
+    if (session) {
+      sign.setText(player.won ? 'You reached the top!\nY: menu to play again'
+        : `${height}\nStick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options`);
+    } else {
+      const text = player.won ? 'You reached the top!' : height;
+      if ($('hud').textContent !== text) $('hud').textContent = text;
+    }
   }
 
   if (!renderer.xr.isPresenting) updatePreviewCamera(dt);

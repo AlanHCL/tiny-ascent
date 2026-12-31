@@ -21,6 +21,17 @@ export function loadRoom() {
 export const saveRoom = (room) => write(ROOM, JSON.stringify(room));
 export const photoFor = (key) => read(PHOTO + key);
 
+const SHOW = 'tinyAscent.show';
+/** Whether to play in the saved room: the last choice made, else yes if there is one. */
+export const prefersMine = () => Boolean(loadRoom()) && read(SHOW) !== 'default';
+export const preferMine = (mine) => write(SHOW, mine ? 'mine' : 'default');
+
+export function forgetRoom() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key === ROOM || key === SHOW || key.startsWith(PHOTO)) localStorage.removeItem(key);
+  } catch { /* storage is unavailable, so nothing is saved */ }
+}
+
 /** A room link puts the room after "#", which is never sent to the web server. */
 export function takeRoomFromLink() {
   if (!location.hash.startsWith('#room=')) return false;
@@ -42,8 +53,8 @@ export function createRoomPanel({ isShowing, onChange }) {
       : isPhone() ? 'Now add a photo of each wall. Stand facing it and fit the whole wall in the picture.'
         : 'Your room is saved. Open it on a phone to add photos of the walls.';
     $('saved-show').hidden = !room;
-    $('saved-show').textContent = isShowing() ? 'Show the pretend room' : 'Play in my room';
-    $('saved-link').hidden = $('saved-file').hidden = !room;
+    $('saved-show').textContent = isShowing() ? 'Use the default room' : 'Use my room';
+    $('saved-link').hidden = $('saved-file').hidden = $('saved-forget').hidden = !room;
     $('saved-walls').replaceChildren(...walls.map((wall, i) => {
       const button = document.createElement('button');
       button.textContent = `${photoFor(wall.key) ? '✓ ' : ''}Photo of wall ${i + 1} (${wall.width.toFixed(1)} × ${wall.height.toFixed(1)} m${i ? '' : ', start'})`;
@@ -186,6 +197,13 @@ export function createRoomPanel({ isShowing, onChange }) {
   $('saved-show').addEventListener('click', () => {
     onChange(!isShowing());
     panel.hidden = true;
+  });
+  $('saved-forget').addEventListener('click', () => {
+    if (!confirm('Delete the saved room scan and wall photos from this browser?')) return;
+    forgetRoom();
+    onChange(false);
+    refresh();
+    note('Deleted. You are back in the default room.');
   });
   $('saved-link').addEventListener('click', async () => {
     const link = `${location.origin}${location.pathname}#room=${toCode(loadRoom())}`;
