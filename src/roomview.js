@@ -11,11 +11,12 @@ export function createRoomView(room, photoFor) {
   const loader = new THREE.TextureLoader();
   const walls = savedWalls(room);
 
-  const onWall = (f, x0, x1, y0, y1, out, material) => {
+  const onWall = (f, x0, x1, y0, y1, out, material, photo = false) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), material);
     mesh.position.set(...[0, 1, 2].map((i) => f.origin[i] + (f.right[i] * (x0 + x1)) / 2 + f.normal[i] * out));
     mesh.position.y = (y0 + y1) / 2;
     mesh.rotation.y = Math.atan2(f.normal[0], f.normal[2]);
+    mesh.userData.photo = photo; // photos stay when the walls are drawn as mountains
     group.add(mesh);
   };
 
@@ -28,7 +29,7 @@ export function createRoomView(room, photoFor) {
       material = new THREE.MeshBasicMaterial({ map: texture });
     }
     // One-sided, so walls between the camera and the climber never block the view.
-    onWall(f, 0, f.width, 0, f.height, -0.02, material);
+    onWall(f, 0, f.width, 0, f.height, -0.02, material, Boolean(photo));
     if (photo) continue; // the photo already shows what is on this wall
     for (const k of wallFeatures(f, room.planes).keepouts) {
       onWall(f, k.x0, k.x1, k.y0, k.y1, -0.014, paint(OPENINGS[k.label] ?? 0x888888));

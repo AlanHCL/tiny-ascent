@@ -22,7 +22,7 @@ import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '22'; // shown on screen; raise it with each release
+const VERSION = '23'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -158,11 +158,11 @@ function newLevel() {
   const size = { width: strip.width, height: strip.height, seed };
   level = strip.tower ? generateTower(size)
     : generateLevel({ ...size, ...features, tour: strip.frames.length > 1, seams: strip.seams });
-  // On the web page a single wall is a mountain face, unless you have added a photo of it.
-  mountain = !session && !strip.tower && strip.frames.length === 1 && !(strip.frames[0].key && photoFor(strip.frames[0].key));
-  if (!session) {
-    demoRoom.visible = !mountain && !roomView && !strip.tower;
-    if (roomView) roomView.visible = !mountain;
+  // On the web page the walls are mountain faces, apart from any you have added a photo of.
+  mountain = !session && !strip.tower;
+  if (mountain) {
+    demoRoom.visible = demoSides.visible = false;
+    for (const mesh of roomView?.children ?? []) mesh.visible = mesh.userData.photo === true;
   }
   levelMeshes = strip.tower ? buildTowerMeshes() : strip.frames.map((f, i) => {
     const group = new THREE.Group();
@@ -170,14 +170,17 @@ function newLevel() {
     group.matrix.makeBasis(
       new THREE.Vector3(...f.right), new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.normal),
     ).setPosition(...f.origin);
-    const mesh = buildLevel(sliceLevel(level, strip, i));
+    const slice = sliceLevel(level, strip, i);
+    const mesh = buildLevel(slice);
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(f.width, f.height), shadowMaterial);
     catcher.position.set(f.width / 2, f.height / 2, 0.0015);
     catcher.receiveShadow = true;
     group.add(mesh, catcher);
-    if (mountain) {
+    if (mountain && !(f.key && photoFor(f.key))) {
       catcher.visible = false; // the rock takes the shadows itself
-      group.add(buildRockFace(f.width, f.height, features.ledges, PLATFORM_DEPTH));
+      const joined = strip.frames.length > 1;
+      group.add(buildRockFace(f.width, f.height, slice.platforms.filter((p) => p.kind === 'furniture'), PLATFORM_DEPTH,
+        { joined, seed: i * 17 }));
     }
     wallGroups.add(group);
     return mesh;

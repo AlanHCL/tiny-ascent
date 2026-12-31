@@ -36,10 +36,16 @@ function paint(geometry, colourAt) {
   geometry.computeVertexNormals();
 }
 
-/** `ledges` are pieces of real furniture, drawn as rock outcrops the climber can stand on. */
-export function buildRockFace(width, height, ledges = [], depth = 0.085) {
-  const crag = noise(5);
-  const fine = noise(9);
+const OVERLAP = 0.14; // how far a joined face runs behind its neighbour, to close the corner
+
+/**
+ * `ledges` are pieces of real furniture, drawn as rock outcrops the climber can stand on.
+ * A `joined` face is one of several round a room: it has corners in place of slopes.
+ */
+export function buildRockFace(width, height, ledges = [], depth = 0.085, { joined = false, seed = 0 } = {}) {
+  const crag = noise(5 + seed);
+  const fine = noise(9 + seed);
+  const reachOut = joined ? OVERLAP : SHOULDER;
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
 
@@ -48,26 +54,31 @@ export function buildRockFace(width, height, ledges = [], depth = 0.085) {
     const across = Math.max(0, Math.min(1, x / width));
     // A main summit and a lower one beside it.
     const summit = (at, tall, spread) => tall * Math.max(0, 1 - Math.abs(across - at) / spread) ** 1.3;
-    const peak = height + 0.07 + Math.max(summit(0.62, 0.46, 0.34), summit(0.2, 0.3, 0.25)) + (crag(x * 5.3, 0.5) - 0.5) * 0.12;
+    // Joined faces all meet at the same height at the corners.
+    const rough = (crag(x * 5.3, 0.5) - 0.5) * 0.12 * (joined ? Math.min(1, across * 8, (1 - across) * 8) : 1);
+    const peak = height + 0.07 + Math.max(summit(0.62, 0.46, 0.34), summit(0.22, 0.3, 0.21)) + rough;
+    if (joined) return peak;
     const outside = Math.max(0, -x, x - width) / SHOULDER;
     return Math.max(0.03, peak * (1 - outside ** 0.85) + (fine(x * 9, 2) - 0.5) * 0.08 * Math.min(1, outside * 4));
   };
 
-  const columns = Math.round((width + SHOULDER * 2) / 0.055);
+  const columns = Math.round((width + reachOut * 2) / 0.055);
   const rows = 52;
   const geometry = new THREE.PlaneGeometry(1, 1, columns, rows);
   const position = geometry.attributes.position;
   for (let i = 0; i < position.count; i++) {
     const edgeX = Math.abs(position.getX(i)) > 0.4999;
     const up = position.getY(i) + 0.5;
-    let x = -SHOULDER + (position.getX(i) + 0.5) * (width + SHOULDER * 2);
+    let x = -reachOut + (position.getX(i) + 0.5) * (width + reachOut * 2);
     const jitter = up > 0.001 && up < 0.999 && !edgeX;
     if (jitter) x += (fine(i * 1.7, 0.3) - 0.5) * 0.035;
     let y = up * skyline(x);
     if (jitter) y += (fine(0.3, i * 1.3) - 0.5) * 0.03;
     // Always behind the wall plane, so the rock never swallows a ledge or a cave.
     const ridge = Math.abs(crag(x * 4.2 + y * 1.5, y * 2.3) - 0.5) * 2;
-    const z = -0.008 - ridge * 0.085 - fine(x * 13, y * 13) * 0.03;
+    // Joined faces flatten towards their corners, so that no gap opens between them.
+    const relief = joined ? Math.max(0, Math.min(1, x / 0.15, (width - x) / 0.15)) : 1;
+    const z = -0.008 - (ridge * 0.085 + fine(x * 13, y * 13) * 0.03) * relief;
     position.setXYZ(i, x, y, z);
   }
   paint(geometry, (colour, x, y, z) => {
