@@ -4,6 +4,7 @@ import { createPlayer, stepPlayer } from './physics.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
+import { createScenery } from './scenery.js';
 import { createCelebration } from './celebration.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
@@ -20,7 +21,7 @@ import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '20'; // shown on screen; raise it with each release
+const VERSION = '21'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -203,13 +204,8 @@ function restart() {
 
 // ---------- desktop preview ----------
 
-const towerGround = new THREE.Mesh(
-  new THREE.CircleGeometry(2.2, 64).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ color: 0x8a7866, roughness: 1 }),
-);
-towerGround.receiveShadow = true;
-towerGround.visible = false;
-scene.add(towerGround);
+const scenery = createScenery(); // web view only
+scene.add(scenery);
 
 const demoRoom = new THREE.Group();
 {
@@ -219,7 +215,6 @@ const demoRoom = new THREE.Group();
     demoRoom.add(m);
   };
   add(3, 2.4, 0.04, 0xd9d2c5, 0, 1.2, -1.52); // wall
-  add(3.4, 0.04, 2, 0x8b7765, 0, -0.02, -0.5); // floor
   add(0.8, 0.7, 0.01, 0x9fd3f0, 0.65, 1.35, -1.495); // window
   add(0.4, 0.4, 0.01, 0xa56f8f, -0.8, 1.55, -1.495); // picture
   add(0.7, 0.03, 0.45, 0x7a4f2b, -1.0, 0.535, -1.275); // table top
@@ -752,7 +747,7 @@ async function enterAR() {
     $('status').textContent = `Could not start AR: ${e.message}`;
     return;
   }
-  demoRoom.visible = demoSides.visible = towerGround.visible = false;
+  demoRoom.visible = demoSides.visible = scenery.visible = false;
   if (roomView) roomView.visible = false;
   captureAsked = false;
   startPicking();
@@ -788,7 +783,7 @@ function showPreview() {
   }
   demoRoom.visible = !saved && !webTower;
   demoSides.visible = !saved && !webTower && allAround;
-  towerGround.visible = webTower;
+  scenery.visible = true;
   if (webTower) {
     placeTower([0, 0, 0], [0, 1.5, 3]);
     return;

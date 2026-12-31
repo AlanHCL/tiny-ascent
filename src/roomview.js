@@ -52,15 +52,6 @@ export function createRoomView(room, photoFor) {
     }
   }
 
-  // A floor big enough to reach every wall.
-  const corners = walls.flatMap((f) => [f.origin, [0, 1, 2].map((i) => f.origin[i] + f.right[i] * f.width)]);
-  const span = (i) => [Math.min(...corners.map((c) => c[i])), Math.max(...corners.map((c) => c[i]))];
-  const [[x0, x1], [z0, z1]] = [span(0), span(2)];
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 + 1.5, z1 - z0 + 1.5), paint(0x8b7765));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set((x0 + x1) / 2, -0.01, (z0 + z1) / 2);
-  group.add(floor);
-
   group.dispose = () => group.traverse((o) => {
     o.geometry?.dispose();
     o.material?.map?.dispose();

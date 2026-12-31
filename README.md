@@ -40,7 +40,8 @@ and other surfaces the headset is reporting.
 
 It opens on a splash screen: **Play**, **Start in my room (AR)** on a headset,
 the default room or your own, one wall or all round, a new layout, music, and how
-to play. **Menu** (or Escape) brings it back and pauses the game.
+to play. **Menu** (or Escape) brings it back and pauses the game. Behind the climb
+is a night sky with stars, moon and peaks, over rocky grassland.
 
 The flat view follows the climber up close. The zoom button (or C, or pinching)
 switches to a wider view or the whole view. AR options appear only on headsets.
