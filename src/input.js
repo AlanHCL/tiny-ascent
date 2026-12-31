@@ -15,7 +15,7 @@ const screen = new Map(); // key code -> { down, until }
 let wheel = { x: 0, y: 0, until: 0 };
 let runLocked = false;
 
-for (const button of document.querySelectorAll('#pad [data-keys]')) {
+for (const button of document.querySelectorAll('.pad [data-keys]')) {
   const codes = button.dataset.keys.split(' ');
   const press = (down) => (e) => {
     e.preventDefault();
@@ -23,7 +23,8 @@ for (const button of document.querySelectorAll('#pad [data-keys]')) {
     if (down) try { button.setPointerCapture(e.pointerId); } catch {}
     button.classList.toggle('held', down);
     for (const code of codes) {
-      const min = code === 'Space' ? 450 : codes.includes('Space') ? 350 : 80;
+      // Even a quick click walks a visible step.
+      const min = code === 'Space' ? 450 : codes.includes('Space') ? 350 : /Left|Right/.test(code) ? 300 : 80;
       const state = screen.get(code) ?? { down: false, until: 0 };
       state.down = down;
       if (down) state.until = performance.now() + min;
@@ -33,11 +34,12 @@ for (const button of document.querySelectorAll('#pad [data-keys]')) {
   button.addEventListener('pointerdown', press(true));
   button.addEventListener('pointerup', press(false));
   button.addEventListener('pointercancel', press(false));
+  button.addEventListener('lostpointercapture', press(false));
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 document.getElementById('run')?.addEventListener('click', (e) => {
   runLocked = !runLocked;
-  e.target.textContent = `Run: ${runLocked ? 'on' : 'off'}`;
+  e.currentTarget.setAttribute('aria-pressed', runLocked);
 });
 
 // A thumbstick used as a scroll wheel by the browser also moves the climber.
@@ -58,6 +60,7 @@ export function readInput(session) {
     move: 0,
     run: runLocked || has('ShiftLeft') || has('ShiftRight'),
     up: has('ArrowUp') || has('KeyW'),
+    down: has('ArrowDown') || has('KeyS'),
     jump: has('Space'),
     attack: has('KeyF') || has('KeyJ'),
     restart: has('KeyR'),
@@ -76,6 +79,7 @@ export function readInput(session) {
   const addStick = (x, y) => {
     if (Math.abs(x) > 0.2 && Math.abs(x) > Math.abs(held.move)) held.move = x;
     if (y < -0.6 && Math.abs(y) > Math.abs(x)) held.up = true;
+    if (y > 0.85 && Math.abs(y) > Math.abs(x)) held.down = true; // a firm pull, to avoid accidents
   };
   const pressed = (pad, i) => Boolean(pad.buttons[i]?.pressed);
 
@@ -100,6 +104,7 @@ export function readInput(session) {
       if (pressed(pad, 14)) held.move = -1;
       if (pressed(pad, 15)) held.move = 1;
       held.up ||= pressed(pad, 12);
+      held.down ||= pressed(pad, 13);
       held.jump ||= pressed(pad, 0);
       held.restart ||= pressed(pad, 9);
       held.attack ||= pressed(pad, 2);

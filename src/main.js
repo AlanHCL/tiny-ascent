@@ -10,7 +10,7 @@ import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '7'; // shown on screen; raise it with each release
+const VERSION = '8'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -43,19 +43,16 @@ addEventListener('keydown', (e) => {
 });
 $('music').addEventListener('click', () => { music.toggle(); showMusic(); });
 
-// The desktop view sits above the row of on-screen buttons.
-const viewHeight = () => innerHeight - $('pad').offsetHeight;
-
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, viewHeight());
+renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, innerWidth / viewHeight(), 0.02, 30);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
 scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x4a4f63, 1.9));
 
 const wallGroup = new THREE.Group(); // wall space
@@ -158,16 +155,16 @@ function updatePreviewCamera(dt) {
   focus.lerp(target, Math.min(1, dt * 4));
   // Far enough back to fit the whole wall whatever the window shape.
   const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const fit = Math.max(1.52 / half, 1.6 / (half * camera.aspect));
+  const fit = Math.max(1.52 / half, 2.15 / (half * camera.aspect));
   camera.position.set(focus.x, focus.y, focus.z + (follow ? 1.1 : fit));
   camera.lookAt(focus);
 }
 
 addEventListener('resize', () => {
   if (renderer.xr.isPresenting) return;
-  camera.aspect = innerWidth / viewHeight();
+  camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, viewHeight());
+  renderer.setSize(innerWidth, innerHeight);
 });
 
 // ---------- headset ----------
@@ -400,7 +397,7 @@ renderer.setAnimationLoop((now, xrFrame) => {
 
     best = Math.max(best, player.grounded ? player.y : 0);
     const controls = session ? 'Stick: move, up: door  A: jump\nGrip: run  Trigger: axe  B: restart  Y: walls'
-      : 'Arrows: move, up: door  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
+      : 'Arrows: move, up: door, down: drop  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm\n${controls}`);

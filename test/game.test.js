@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateLevel, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
-import { createEnemies, stepEnemies, KINDS } from '../src/enemies.js';
+import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
 import { DEMO_PLANES, wallFrame, wallFeatures } from '../src/room.js';
 
 const DT = 1 / 120;
-const idle = { move: 0, jump: false, jumpPressed: false, up: false };
+const idle = { move: 0, jump: false, jumpPressed: false, up: false, down: false };
 
 function demoWall() {
   const frame = wallFrame(DEMO_PLANES[0], [0, 1.5, 0]);
@@ -170,6 +170,76 @@ test('animals keep clear of the start, the flag and doorways', () => {
     }
   }
   assert.ok(bears > 50);
+});
+
+test('every level has a Yeti near its highest doorway', () => {
+  const wall = demoWall();
+  for (let seed = 1; seed <= 200; seed++) {
+    const level = generateLevel({ ...wall.frame, keepouts: wall.keepouts, ledges: wall.ledges, seed });
+    const yetis = createEnemies(level, seed).filter((e) => e.type === 'yeti');
+    assert.equal(yetis.length, 1, `seed ${seed}`);
+    const top = Math.max(...level.doors.map((d) => d.y));
+    assert.ok(Math.abs(yetis[0].y - top) < 0.6, `seed ${seed}: ${yetis[0].y} against ${top}`);
+  }
+});
+
+const slope = () => ({
+  width: 2, goal: { platform: 0, x: 1.9, y: 0 }, doors: [],
+  platforms: [{ id: 0, x0: 0, x1: 2, y: 0 }, { id: 1, x0: 0.5, x1: 0.8, y: 0.5 }],
+});
+const throwing = (level, balls) => Object.assign([], { level, snowballs: balls });
+const snowball = (x, y) => ({ x, y, vx: 0.24, vy: 0, age: 0, floorTime: 0 });
+
+test('a snowball rolls along a ledge, drops off the end and rolls on below', () => {
+  const level = slope();
+  const balls = [snowball(0.55, 0.53)];
+  const away = { ...createPlayer(level), x: 1.9 };
+  const enemies = throwing(level, balls);
+  const heights = new Set();
+  for (let t = 0; t < 2.5; t += DT) {
+    stepEnemies(enemies, away, DT);
+    if (balls[0]?.vy === 0) heights.add(balls[0].y.toFixed(3));
+  }
+  assert.deepEqual([...heights], ['0.522', '0.022']);
+});
+
+test('a snowball knocks the climber over unless the axe smashes it', () => {
+  const level = slope();
+  for (const swinging of [false, true]) {
+    const player = { ...createPlayer(level), x: 1.0, facing: -1 };
+    const enemies = throwing(level, [snowball(0.8, 0.022)]);
+    let knocked = false;
+    for (let t = 0; t < 1; t += DT) {
+      stepPlayer(player, { ...idle, attackPressed: swinging && !player.attack }, level, DT);
+      stepEnemies(enemies, player, DT);
+      knocked ||= player.knock > 0;
+    }
+    assert.equal(knocked, !swinging);
+    assert.equal(enemies.snowballs.length, 0);
+  }
+});
+
+test('the Yeti keeps throwing until he is beaten', () => {
+  const level = generateLevel({ width: 3, height: 2.4, seed: 4 });
+  const enemies = createEnemies(level, 4);
+  const yeti = enemies.find((e) => e.type === 'yeti');
+  const player = { ...createPlayer(level), safe: 999 };
+  for (let t = 0; t < 4.1 + THROW_EVERY; t += DT) stepEnemies(enemies, player, DT);
+  assert.ok(enemies.snowballs.length >= 1);
+  yeti.dead = true;
+  for (let t = 0; t < 20; t += DT) stepEnemies(enemies, player, DT);
+  assert.equal(enemies.snowballs.length, 0);
+});
+
+test('down drops off a ledge but not through the floor', () => {
+  const level = slope();
+  const player = { ...createPlayer(level), x: 0.65, y: 0.5, takeoffY: 0.5, platform: 1 };
+  stepPlayer(player, { ...idle, down: true }, level, DT);
+  assert.equal(player.grounded, false);
+  assert.ok(run(player, level, idle, () => player.grounded));
+  assert.equal(player.platform, 0);
+  stepPlayer(player, { ...idle, down: true }, level, DT);
+  assert.equal(player.grounded, true);
 });
 
 test('falling opens the paraglider and lands gently', () => {

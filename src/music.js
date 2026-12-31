@@ -1,45 +1,106 @@
-// An original looping mountain theme, synthesised with Web Audio, so there are no audio files.
+// An original adventure theme in D minor, synthesised with Web Audio, so there are no audio files.
 
-const BEAT = 60 / 84;
+export const BEAT = 60 / 116;
 const AHEAD = 0.4; // how far in advance notes are queued, in seconds
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
-// Eight bars of four beats: D, Bm, G, A, then D, F#m, G, A.
+// Eight bars: Dm, Bb, F, C, then Dm, Bb, Gm, A.
+const ROOTS = [38, 34, 41, 36, 38, 34, 43, 33];
 const CHORDS = [
-  [50, 57, 62, 66], [47, 54, 59, 62], [43, 50, 59, 62], [45, 52, 57, 61],
-  [50, 57, 62, 66], [42, 49, 57, 61], [43, 50, 59, 62], [45, 52, 61, 64],
+  [62, 65, 69], [62, 65, 70], [60, 65, 69], [60, 64, 67],
+  [62, 65, 69], [62, 65, 70], [62, 67, 70], [61, 64, 69],
 ];
-// Lead line as [beat, note, length in beats] per bar.
+// The horn call, as [beat, note, length in beats] per bar.
 const MELODY = [
-  [[0, 74, 1.5], [2, 78, 1], [3, 76, 1]],
-  [[0, 74, 3]],
-  [[0, 71, 1], [1, 74, 1], [2, 79, 2]],
-  [[0, 76, 3]],
-  [[0, 78, 1.5], [2, 81, 1], [3, 78, 1]],
-  [[0, 76, 2], [2, 73, 2]],
-  [[0, 74, 1], [1, 71, 1], [2, 67, 2]],
-  [[0, 69, 2], [2, 73, 2]],
+  [[0, 69, 0.5], [0.5, 69, 0.5], [1, 74, 2], [3, 72, 1]],
+  [[0, 70, 1.5], [1.5, 69, 0.5], [2, 65, 2]],
+  [[0, 69, 0.5], [0.5, 72, 0.5], [1, 77, 2], [3, 76, 1]],
+  [[0, 76, 1.5], [1.5, 74, 0.5], [2, 72, 2]],
+  [[0, 74, 0.5], [0.5, 74, 0.5], [1, 81, 2], [3, 79, 1]],
+  [[0, 77, 1.5], [1.5, 76, 0.5], [2, 74, 2]],
+  [[0, 79, 1], [1, 77, 1], [2, 74, 1], [3, 70, 1]],
+  [[0, 73, 1], [1, 76, 1], [2, 81, 2]],
 ];
 
+const noiseFor = new WeakMap();
+function noise(context) {
+  if (!noiseFor.has(context)) {
+    const buffer = context.createBuffer(1, context.sampleRate / 2, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    noiseFor.set(context, buffer);
+  }
+  return noiseFor.get(context);
+}
+
 export function scheduleBar(context, out, index, start) {
-  const note = (midi, at, length, type, gain, attack) => {
+  const at = (beat) => start + beat * BEAT;
+
+  function envelope(time, gain, attack, length) {
+    const node = context.createGain();
+    node.gain.setValueAtTime(0, time);
+    node.gain.linearRampToValueAtTime(gain, time + attack);
+    node.gain.exponentialRampToValueAtTime(0.0001, time + length);
+    node.connect(out);
+    return node;
+  }
+  function filtered(type, frequency, target) {
+    const node = context.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = frequency;
+    node.connect(target);
+    return node;
+  }
+  function tone(midi, time, length, type, gain, { attack = 0.01, cutoff = 0, detune = 0 } = {}) {
     const osc = context.createOscillator();
-    const envelope = context.createGain();
     osc.type = type;
     osc.frequency.value = hz(midi);
-    envelope.gain.setValueAtTime(0, at);
-    envelope.gain.linearRampToValueAtTime(gain, at + attack);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(envelope).connect(out);
-    osc.start(at);
-    osc.stop(at + length);
-  };
-  const chord = CHORDS[index % CHORDS.length];
-  // Soft pad, plucked arpeggio, then the melody.
-  for (const midi of chord) note(midi, start, BEAT * 4.4, 'sine', 0.07, BEAT);
-  for (let i = 0; i < 8; i++) note(chord[[0, 1, 2, 3, 2, 1, 2, 3][i]] + 12, start + (i * BEAT) / 2, BEAT, 'triangle', 0.055, 0.01);
-  for (const [beat, midi, length] of MELODY[index % MELODY.length]) {
-    note(midi, start + beat * BEAT, length * BEAT * 1.2, 'triangle', 0.12, 0.04);
+    osc.detune.value = detune;
+    const level = envelope(time, gain, attack, length);
+    osc.connect(cutoff ? filtered('lowpass', cutoff, level) : level);
+    osc.start(time);
+    osc.stop(time + length);
+  }
+  /** A drum: a tone that falls in pitch. */
+  function thump(time, from, to, gain, length) {
+    const osc = context.createOscillator();
+    osc.frequency.setValueAtTime(from, time);
+    osc.frequency.exponentialRampToValueAtTime(to, time + length * 0.7);
+    osc.connect(envelope(time, gain, 0.004, length));
+    osc.start(time);
+    osc.stop(time + length);
+  }
+  function hiss(time, frequency, gain, length) {
+    const source = context.createBufferSource();
+    source.buffer = noise(context);
+    source.connect(filtered('highpass', frequency, envelope(time, gain, 0.002, length)));
+    source.start(time);
+    source.stop(time + length);
+  }
+
+  const bar = index % ROOTS.length;
+  const root = ROOTS[bar];
+
+  // Beat: kick on 1 and 3 with a push, snare on 2 and 4, driving hats.
+  for (const beat of [0, 1.5, 2]) thump(at(beat), 150, 45, 0.5, 0.28);
+  for (const beat of [1, 3]) {
+    hiss(at(beat), 1500, 0.2, 0.18);
+    thump(at(beat), 240, 150, 0.16, 0.12);
+  }
+  for (let i = 0; i < 8; i++) hiss(at(i / 2), 7000, i % 2 ? 0.05 : 0.09, 0.06);
+  // A tom fill to lead into each new phrase.
+  if (bar % 4 === 3) [190, 160, 130, 100].forEach((f, i) => thump(at(3 + i / 4), f, f * 0.6, 0.3, 0.2));
+  if (bar % 4 === 0) hiss(at(0), 4000, 0.09, 0.9);
+
+  // Galloping bass, held strings, then the horn call.
+  [0, 0, 12, 0, 0, 0, 12, 7].forEach((step, i) => tone(root + step, at(i / 2), BEAT * 0.48, 'sawtooth', 0.14, { cutoff: 520 }));
+  for (const midi of CHORDS[bar]) {
+    for (const detune of [-7, 7]) tone(midi - 12, at(0), BEAT * 4.1, 'sawtooth', 0.022, { attack: 0.12, cutoff: 1500, detune });
+  }
+  for (const [beat, midi, length] of MELODY[bar]) {
+    for (const detune of [-5, 5]) {
+      tone(midi - 12, at(beat), length * BEAT * 1.05, 'sawtooth', 0.065, { attack: 0.04, cutoff: 1800, detune });
+    }
   }
 }
 
@@ -59,14 +120,15 @@ export function createMusic() {
       if (!context) {
         context = new Context();
         master = context.createGain();
-        master.gain.value = on ? 0.6 : 0;
-        master.connect(context.destination);
+        master.gain.value = on ? 0.55 : 0;
+        const squash = context.createDynamicsCompressor();
+        master.connect(squash).connect(context.destination);
       }
       context.resume();
     },
     toggle() {
       on = !on;
-      master?.gain.setTargetAtTime(on ? 0.6 : 0, context.currentTime, 0.05);
+      master?.gain.setTargetAtTime(on ? 0.55 : 0, context.currentTime, 0.05);
       return on;
     },
     /** Call every frame. */

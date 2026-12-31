@@ -17,7 +17,7 @@ export function createPlayer(level) {
     x: level.width / 2, y: 0, vx: 0, vy: 0,
     grounded: true, platform: 0, facing: 1, running: false,
     takeoffY: 0, airTime: 0, gliding: false, jumping: false,
-    door: null, won: false, upWasHeld: false,
+    door: null, won: false, upWasHeld: false, downWasHeld: false,
     attack: null, swings: 0, knock: 0, knockDir: 0, safe: 0,
   };
 }
@@ -35,10 +35,12 @@ export function knockBack(s, direction) {
 
 const standsOn = (p, x) => x >= p.x0 - HALF_FOOT && x <= p.x1 + HALF_FOOT;
 
-/** input: { move: -1..1, run: boolean, jump: boolean (held), jumpPressed: boolean, attackPressed: boolean, up: boolean } */
+/** input: { move: -1..1, run: boolean, jump: boolean (held), jumpPressed: boolean, attackPressed: boolean, up: boolean, down: boolean } */
 export function stepPlayer(s, input, level, dt) {
   const upPressed = input.up && !s.upWasHeld;
   s.upWasHeld = input.up;
+  const downPressed = input.down && !s.downWasHeld;
+  s.downWasHeld = input.down;
   s.safe = Math.max(0, s.safe - dt);
   if (s.attack) {
     s.attack.t += dt;
@@ -80,6 +82,14 @@ export function stepPlayer(s, input, level, dt) {
       s.vx = 0;
       return s;
     }
+  }
+
+  // Drop off the ledge he is standing on. The floor has nothing below it.
+  if (downPressed && s.grounded && s.platform !== 0) {
+    s.grounded = false;
+    s.y -= 0.002;
+    s.vy = 0;
+    s.airTime = COYOTE;
   }
 
   if (input.jumpPressed && !s.gliding && (s.grounded || (!s.jumping && s.airTime < COYOTE))) {

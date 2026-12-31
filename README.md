@@ -45,6 +45,7 @@ and other surfaces the headset is reporting.
 | Swing the ice axe | Trigger | F or J | X |
 | Jump (hold for higher) | A or X | Space | A |
 | Enter a door | Thumbstick up | Up or W | Stick up |
+| Drop off a ledge | Pull the thumbstick down | Down or S | D-pad down |
 | Restart | B | R | Start |
 | Change wall or rescan | Y (then A to scan) | | |
 | New level | | N | Y |
@@ -56,12 +57,17 @@ Add `?seed=7` to the address for a different level.
 
 ## In a flat browser window
 
-Before starting AR, including in the Quest browser, use the buttons along the
-bottom: point and hold to walk, and click **Jump left** or **Jump right** for a
-jump in that direction. The Quest does not pass controller buttons or sticks to
-an ordinary web page.
+Before starting AR, including in the Quest browser, use the control pad at the
+bottom left: point and hold left or right to walk, up to jump (or to go through
+a door), down to drop off a ledge, and the corners to jump sideways. The axe,
+run and restart buttons are at the bottom right. The Quest does not pass
+controller buttons or sticks to an ordinary web page.
 
 ## Animals
+
+A Yeti stands on a ledge near the highest doorway and throws snowballs, which
+roll along the ledges and drop to the ones below. Jump over them or smash them
+with the axe. He takes five hits to beat.
 
 Wolves and bears patrol some ledges and charge if you get onto theirs. Face one
 and swing the axe: a wolf takes one hit, a bear three. Bumping into one knocks

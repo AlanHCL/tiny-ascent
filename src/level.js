@@ -44,6 +44,28 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
     x0 >= 0.02 && x1 <= width - 0.02 &&
     !blocked.some((k) => overlaps({ x0, x1, y0: y - 0.03, y1: y + headroom }, k));
 
+  /** A ledge for the Yeti, as close as possible to the highest doorway. */
+  function addLair() {
+    const top = doors.reduce((best, d) => (!best || d.y > best.y ? d : best), null);
+    if (!top) return null;
+    const w = 0.18;
+    let best = null;
+    for (let y = STEP; y <= topY + 1e-6; y += STEP) {
+      for (let x0 = 0.03; x0 + w <= width - 0.03; x0 += 0.03) {
+        const x1 = x0 + w;
+        if (!isClear(x0, x1, y)) continue;
+        // Keep a clear space round him: no ledges or doorways through his body.
+        const space = { x0: x0 - 0.05, x1: x1 + 0.05, y0: y - 0.12, y1: y + 0.22 };
+        const busy = platforms.some((p) => p.id !== 0 && overlaps(space, { x0: p.x0, x1: p.x1, y0: p.y - 0.01, y1: p.y + 0.01 })) ||
+          doors.some((d) => overlaps(space, { x0: d.x - DOOR_W / 2, x1: d.x + DOOR_W / 2, y0: d.y, y1: d.y + DOOR_H }));
+        if (busy) continue;
+        const distance = Math.hypot(x0 + w / 2 - top.x, (y - top.y) * 2);
+        if (!best || distance < best.distance) best = { x0, x1, y, distance };
+      }
+    }
+    return best && addPlatform({ x0: best.x0, x1: best.x1, y: best.y, kind: 'lair' });
+  }
+
   function tryJump(cur, dir) {
     const y = cur.y + STEP;
     for (let i = 0; i < 12; i++) {
@@ -121,6 +143,8 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
 
   const goal = { platform: cur.id, x: (cur.x0 + cur.x1) / 2, y: cur.y };
 
+  const lair = addLair();
+
   // Side platforms for exploring and for catching a glide.
   const extras = Math.round(width * height * 2.5);
   for (let i = 0, added = 0; i < extras * 8 && added < extras; i++) {
@@ -128,6 +152,8 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
     const w = between(0.14, 0.26);
     const x0 = between(0.03, width - w - 0.03);
     if (y >= goal.y || !isClear(x0, x0 + w, y)) continue;
+    // Nothing through the Yeti's head.
+    if (lair && y >= lair.y && y < lair.y + 0.25 && x0 < lair.x1 + 0.03 && x0 + w > lair.x0 - 0.03) continue;
     const crowded = platforms.some((p) => p.id !== 0 && Math.abs(p.y - y) < STEP * 0.9 && x0 < p.x1 + 0.14 && x0 + w > p.x0 - 0.14);
     const hidesDoor = doors.some((d) => overlaps(
       { x0, x1: x0 + w, y0: y - 0.03, y1: y + 0.02 },
