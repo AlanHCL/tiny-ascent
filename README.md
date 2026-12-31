@@ -34,16 +34,23 @@ switches to a wider view or the whole view. AR options appear only on headsets.
 
 ## Hands, no controllers
 
-Put the controllers down and the Quest switches to hand tracking.
+Put the controllers down and the Quest switches to hand tracking. To play, put your
+palms together as if praying.
 
 | To do this | Gesture |
 |---|---|
-| Walk | Pinch thumb and finger on your left hand, hold, and move it left or right |
-| Run | Move it further |
-| Drop off a ledge | Pull the left pinch well down |
-| Jump (hold for higher) | Pinch with your right hand |
-| Enter a cave | Stand still at the mouth and pinch with your right hand |
-| Swing the ice axe | Chop downwards with your open right hand |
+| Stand still | Palms together, fingers pointing up |
+| Walk | Lean your joined hands left or right |
+| Run | Lean them further |
+| Jump | Flick your joined hands up |
+| Enter a cave | Hold them upright at the cave mouth and flick up |
+| Drop off a ledge | Flick them down |
+| Swing the ice axe | Automatic when an animal or snowball is in reach |
+
+With your hands apart:
+
+| To do this | Gesture |
+|---|---|
 | Options | Left thumb to middle finger; point and pinch to choose |
 | Mark a corner | Point at it and pinch with your right hand |
 | Finish marking | Pinch with your left hand |

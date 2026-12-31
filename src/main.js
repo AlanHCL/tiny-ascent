@@ -10,7 +10,7 @@ import { createCelebration } from './celebration.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
 import { createMusic } from './music.js';
-import { createEnemies, stepEnemies } from './enemies.js';
+import { createEnemies, stepEnemies, axeTarget } from './enemies.js';
 import { createAnimals } from './animals.js';
 import { packRoom, savedWalls } from './saved.js';
 import { createRoomPanel, loadRoom, saveRoom, takeRoomFromLink, isPhone, isHeadset, prefersMine, preferMine } from './myroom.js';
@@ -21,7 +21,7 @@ import { createHands } from './hands.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '26'; // shown on screen; raise it with each release
+const VERSION = '27'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -361,7 +361,7 @@ scene.add(menu.object);
 
 const hands = createHands();
 let usingHands = false;
-// The walking joystick: a ring where the left pinch began and a bead where the hand is now.
+// Shown while the palms are together: a ring at the wrists and a bead at the fingertips.
 const stickRing = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.002, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
 const stickBead = new THREE.Mesh(new THREE.SphereGeometry(0.008, 16, 10), stickRing.material);
 stickRing.visible = stickBead.visible = false;
@@ -393,7 +393,7 @@ function readHands(xrFrame, dt) {
   return result;
 }
 
-/** With hands, a jump pinch while standing at a cave mouth goes in. */
+/** With hands, a flick up while standing at a cave mouth goes in. */
 function handCave(input) {
   if (!usingHands || !input.jumpPressed || input.move !== 0 || !player.grounded) return input;
   const atCave = level.doors.some((d) => d.platform === player.platform && Math.abs(d.x - player.x) < 0.05);
@@ -846,7 +846,10 @@ renderer.setAnimationLoop((now, xrFrame) => {
     attackQueued = !waiting && (attackQueued || input.attackPressed);
     accumulator = waiting ? 0 : accumulator + dt;
     while (accumulator >= FIXED) {
-      stepPlayer(player, { ...input, jumpPressed: jumpQueued, attackPressed: attackQueued }, level, FIXED);
+      // With hands the axe swings by itself, turning to face whatever is near.
+      const swing = usingHands && !player.attack && !player.door && !player.gliding ? axeTarget(enemies, player) : 0;
+      if (swing) player.facing = swing;
+      stepPlayer(player, { ...input, jumpPressed: jumpQueued, attackPressed: attackQueued || Boolean(swing) }, level, FIXED);
       if (!player.won) stepEnemies(enemies, player, FIXED); // no snowballs at the party
       jumpQueued = false;
       attackQueued = false;
@@ -872,7 +875,7 @@ renderer.setAnimationLoop((now, xrFrame) => {
     // In AR the height floats above the wall; on the web page it sits in the top bar.
     sign.visible = Boolean(session);
     if (session) {
-      const help = usingHands ? 'Left pinch and drag: walk\nRight pinch: jump or cave   Chop: axe\nLeft thumb + middle: options'
+      const help = usingHands ? 'Palms together, lean: walk\nFlick up: jump or cave   Axe swings itself\nLeft thumb + middle: options'
         : 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options';
       sign.setText(player.won ? `You reached the top!\n${usingHands ? 'Options' : 'Y: menu'} to play again` : `${height}\n${help}`);
     } else {

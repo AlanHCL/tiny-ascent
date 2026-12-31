@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateLevel, generateTower, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
-import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
+import { createEnemies, stepEnemies, KINDS, THROW_EVERY, axeTarget } from '../src/enemies.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
 import { packRoom, checkRoom, toCode, fromCode, savedWalls } from '../src/saved.js';
 import { createHands } from '../src/hands.js';
@@ -344,32 +344,51 @@ test('every tower can be climbed, spiralling round and through the middle', () =
 });
 
 // A hand at (x, y): `gap` separates the thumb from the first finger, `middle` from the second.
-const hand = (x, y, gap = 0.08, middle = 0.09) => ({
-  thumb: [x, y, -0.4], index: [x + gap, y, -0.4], middle: [x, y + middle, -0.4], wrist: [x, y - 0.08, -0.3],
+// `lean` tips the fingers sideways.
+const hand = (x, y, { gap = 0.08, middle = 0.09, lean = 0 } = {}) => ({
+  thumb: [x, y, -0.4], index: [x + gap, y, -0.4], middle: [x + lean, y + middle, -0.4], wrist: [x, y - 0.08, -0.3],
 });
 
-test('a left pinch works as a joystick and a right pinch jumps', () => {
+test('palms together steer by leaning and jump with a flick', () => {
   const hands = createHands();
   const step = (left, right) => hands.update({ left, right }, [1, 0, 0], 1 / 72);
-  assert.deepEqual(step(hand(0, 1), hand(0.3, 1)).move, 0);
-  assert.equal(step(hand(0, 1, 0.01), null).move, 0); // pinched, not yet moved
-  assert.ok(step(hand(0.08, 1, 0.01), null).move > 0.9);
-  assert.equal(step(hand(0.08, 1, 0.03), null).run, false); // still held, not yet let go
-  assert.equal(step(hand(-0.2, 1, 0.01), null).run, true);
-  assert.equal(step(hand(0, 0.85, 0.01), null).down, true);
-  assert.equal(step(hand(0, 1), null).move, 0);
-  const jump = step(null, hand(0.3, 1, 0.01));
-  assert.ok(jump.jump && !jump.attack);
+  const both = (y, lean = 0) => step(hand(-0.02, y, { lean }), hand(0.02, y, { lean }));
+  assert.equal(step(hand(-0.2, 1, { lean: 0.1 }), hand(0.2, 1, { lean: 0.1 })).move, 0); // apart
+  for (let i = 0; i < 30; i++) assert.equal(both(1).move, 0); // upright
+  assert.ok(both(1, 0.08).move > 0 && !both(1, 0.08).run);
+  assert.ok(both(1, -0.2).move < 0 && both(1, -0.2).run);
+  assert.equal(both(1.002).jump, false); // a gentle movement
+  assert.equal(both(1.03).jump, true);
+  for (let i = 0; i < 60; i++) both(1.03);
+  assert.equal(both(0.99).down, true);
 });
 
-test('a downward chop swings the axe and the middle finger opens the options', () => {
+test('one hand hidden by the other keeps steering without a false jump', () => {
   const hands = createHands();
   const step = (left, right) => hands.update({ left, right }, [1, 0, 0], 1 / 72);
-  step(null, hand(0.3, 1.2));
-  assert.equal(step(null, hand(0.3, 1.195)).attack, false); // a gentle movement
-  assert.equal(step(null, hand(0.3, 1.15)).attack, true);
-  const options = step(hand(0, 1, 0.08, 0.008), null);
+  for (let i = 0; i < 30; i++) step(hand(-0.02, 1), hand(0.02, 1));
+  const alone = step(null, hand(0.02, 1.02, { lean: 0.08 }));
+  assert.ok(alone.move > 0 && !alone.jump && !alone.rightPinch);
+  assert.equal(step(null, hand(0.4, 1, { lean: 0.08 })).move, 0); // it has left
+});
+
+test('apart, pinches mark and the middle finger opens the options', () => {
+  const hands = createHands();
+  const step = (left, right) => hands.update({ left, right }, [1, 0, 0], 1 / 72);
+  assert.equal(step(null, hand(0.3, 1, { gap: 0.01 })).rightPinch, true);
+  const options = step(hand(-0.3, 1, { middle: 0.008 }), null);
   assert.ok(options.menu && !options.leftPinch);
+});
+
+test('the axe target is found on either side and only in reach', () => {
+  const wolf = { type: 'wolf', x: 0.9, y: 0, dead: false, dying: 0 };
+  const enemies = Object.assign([wolf], { snowballs: [] });
+  const player = { x: 1, y: 0, facing: 1 };
+  assert.equal(axeTarget(enemies, player), -1);
+  wolf.x = 1.1;
+  assert.equal(axeTarget(enemies, player), 1);
+  wolf.x = 1.4;
+  assert.equal(axeTarget(enemies, player), 0);
 });
 
 test('falling opens the paraglider and lands gently', () => {

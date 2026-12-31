@@ -116,6 +116,24 @@ function stepSnowballs(balls, level, player, dt) {
   }
 }
 
+/**
+ * Which way to swing the axe without being asked: -1 or 1 when an animal or snowball
+ * is coming into reach, otherwise 0.
+ */
+export function axeTarget(enemies, player) {
+  for (const b of enemies.snowballs ?? []) {
+    const dx = b.x - player.x;
+    if (b.y > player.y - SNOWBALL_RADIUS && b.y < player.y + 0.14 && Math.abs(dx) < AXE_REACH + 0.05) return Math.sign(dx) || player.facing;
+  }
+  for (const e of enemies) {
+    if (e.dead || e.dying > 0) continue;
+    const kind = KINDS[e.type];
+    const dx = e.x - player.x;
+    if (player.y < e.y + kind.height && player.y > e.y - 0.08 && Math.abs(dx) < AXE_REACH + kind.half) return Math.sign(dx) || player.facing;
+  }
+  return 0;
+}
+
 export function stepEnemies(enemies, player, dt) {
   stepSnowballs(enemies.snowballs ?? [], enemies.level, player, dt);
   for (const e of enemies) {
