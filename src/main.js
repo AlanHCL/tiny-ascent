@@ -130,9 +130,30 @@ controller.add(pointer);
 let session = null;
 let pickStarted = 0;
 let captureAsked = false;
+let scanNote = '';
+
+// Opens the headset's Space Setup. Browsers allow this once per AR session.
+function scanRoom() {
+  if (!session.initiateRoomCapture) {
+    scanNote = 'Rescan in Settings, Physical Space';
+  } else if (captureAsked) {
+    scanNote = 'To scan again, quit AR and restart it';
+  } else {
+    captureAsked = true;
+    scanNote = '';
+    session.initiateRoomCapture().then(
+      () => { pickStarted = performance.now(); },
+      (e) => {
+        console.warn('Room capture failed', e);
+        scanNote = 'Scan failed: use Settings, Physical Space';
+      },
+    );
+  }
+}
 
 function startPicking() {
   mode = 'picking';
+  scanNote = '';
   pickStarted = performance.now();
   wallGroup.visible = false;
   picker.visible = true;
@@ -186,9 +207,8 @@ function updatePicking(xrFrame, input) {
   const waited = performance.now() - pickStarted;
 
   // With no scan yet, ask the headset to run Space Setup (allowed once per session).
-  if (!planes.length && waited > 2500 && !captureAsked && session.initiateRoomCapture) {
-    captureAsked = true;
-    session.initiateRoomCapture().catch((e) => console.warn('Room capture failed', e));
+  if (input.jumpPressed || (!planes.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
+    scanRoom();
   }
   const fallback = !walls.length && waited > 4000;
   if (fallback) walls.push(wallFrame(virtualWall(head, forward), head.toArray()));
@@ -218,11 +238,10 @@ function updatePicking(xrFrame, input) {
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.15;
-  prompt.setText(
-    fallback ? 'No scanned wall found\nAim at the outline and pull the trigger\nRun Space Setup to use your own walls'
-      : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
-        : 'Looking for your walls...',
-  );
+  const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
+    : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
+      : 'Looking for your walls...';
+  prompt.setText(`${message}\n${scanNote || 'A: scan the room again'}`);
 
   if (input.selectPressed && aimed) {
     placeWall(aimed.wall, planes);
@@ -307,7 +326,7 @@ renderer.setAnimationLoop((now, xrFrame) => {
     character.root.position.set(player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.45 * inDoor));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move, up: door   A: jump\nB: restart   Y: change wall'
+    const controls = session ? 'Stick: move, up: door   A: jump\nB: restart   Y: change wall or rescan'
       : 'Arrows: move, up: door   Space: jump\nR: restart   N: new level   C: camera';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`

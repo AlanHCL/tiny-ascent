@@ -26,6 +26,11 @@ On the Quest 3:
 2. Open the hosted page in the Quest browser and press **Start in my room**.
 3. Aim at a wall and pull the trigger.
 
+If the outlines do not match your walls, press **A** on the wall screen to scan
+again (press **Y** during play to get back to that screen). The headset allows
+this once each time you start AR. If it is still wrong, clear and redo the scan
+in Settings, Physical Space.
+
 ## Controls
 
 | Action | Quest controllers | Keyboard | Gamepad |
@@ -34,7 +39,7 @@ On the Quest 3:
 | Jump (hold for higher) | A or X | Space | A |
 | Enter a door | Thumbstick up | Up or W | Stick up |
 | Restart | B | R | Start |
-| Change wall | Y | | |
+| Change wall or rescan | Y (then A to scan) | | |
 | New level | | N | Y |
 
 Gamepads are read in the desktop preview. In the headset, use the Quest controllers.
