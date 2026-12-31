@@ -54,6 +54,13 @@ Gamepads are read in the desktop preview. In the headset, use the Quest controll
 Press C on desktop to make the camera follow the climber.
 Add `?seed=7` to the address for a different level.
 
+## In a flat browser window
+
+Before starting AR, including in the Quest browser, use the buttons along the
+bottom: point and hold to walk, and click **Jump left** or **Jump right** for a
+jump in that direction. The Quest does not pass controller buttons or sticks to
+an ordinary web page.
+
 ## Animals
 
 Wolves and bears patrol some ledges and charge if you get onto theirs. Face one

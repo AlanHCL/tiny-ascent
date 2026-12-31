@@ -8,23 +8,70 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
+// On-screen buttons, for pointing at with a Quest controller, a mouse or a finger.
+// Each stands for one or more keys. A click lasts at least `min` ms, so that one
+// click on a jump button gives a full jump.
+const screen = new Map(); // key code -> { down, until }
+let wheel = { x: 0, y: 0, until: 0 };
+let runLocked = false;
+
+for (const button of document.querySelectorAll('#pad [data-keys]')) {
+  const codes = button.dataset.keys.split(' ');
+  const press = (down) => (e) => {
+    e.preventDefault();
+    // Keeps a held button held if the pointer drifts off it. Not essential.
+    if (down) try { button.setPointerCapture(e.pointerId); } catch {}
+    button.classList.toggle('held', down);
+    for (const code of codes) {
+      const min = code === 'Space' ? 450 : codes.includes('Space') ? 350 : 80;
+      const state = screen.get(code) ?? { down: false, until: 0 };
+      state.down = down;
+      if (down) state.until = performance.now() + min;
+      screen.set(code, state);
+    }
+  };
+  button.addEventListener('pointerdown', press(true));
+  button.addEventListener('pointerup', press(false));
+  button.addEventListener('pointercancel', press(false));
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+document.getElementById('run')?.addEventListener('click', (e) => {
+  runLocked = !runLocked;
+  e.target.textContent = `Run: ${runLocked ? 'on' : 'off'}`;
+});
+
+// A thumbstick used as a scroll wheel by the browser also moves the climber.
+addEventListener('wheel', (e) => {
+  e.preventDefault();
+  wheel = { x: e.deltaX, y: e.deltaY, until: performance.now() + 160 };
+}, { passive: false });
+
+function has(code) {
+  const state = screen.get(code);
+  return keys.has(code) || Boolean(state && (state.down || performance.now() < state.until));
+}
+
 const last = { jump: false, restart: false, repick: false, newLevel: false, select: false, music: false, attack: false };
 
 export function readInput(session) {
   const held = {
     move: 0,
-    run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
-    up: keys.has('ArrowUp') || keys.has('KeyW'),
-    jump: keys.has('Space'),
-    attack: keys.has('KeyF') || keys.has('KeyJ'),
-    restart: keys.has('KeyR'),
+    run: runLocked || has('ShiftLeft') || has('ShiftRight'),
+    up: has('ArrowUp') || has('KeyW'),
+    jump: has('Space'),
+    attack: has('KeyF') || has('KeyJ'),
+    restart: has('KeyR'),
     repick: false,
-    newLevel: keys.has('KeyN'),
+    newLevel: has('KeyN'),
     select: false,
     music: false, // the M key is handled in main.js
   };
-  if (keys.has('ArrowLeft') || keys.has('KeyA')) held.move -= 1;
-  if (keys.has('ArrowRight') || keys.has('KeyD')) held.move += 1;
+  if (has('ArrowLeft') || has('KeyA')) held.move -= 1;
+  if (has('ArrowRight') || has('KeyD')) held.move += 1;
+  if (!session && performance.now() < wheel.until) {
+    if (Math.abs(wheel.x) > Math.abs(wheel.y)) held.move = Math.sign(wheel.x);
+    else if (wheel.y < 0) held.up = true;
+  }
 
   const addStick = (x, y) => {
     if (Math.abs(x) > 0.2 && Math.abs(x) > Math.abs(held.move)) held.move = x;

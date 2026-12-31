@@ -10,6 +10,9 @@
     header { position: fixed; top: 12px; left: 12px; color: #fff; }
     h1 { margin: 0 0 8px; font-size: 20px; }
     button { font: 600 16px system-ui, sans-serif; padding: 10px 18px; border: 0; border-radius: 8px; background: #ffd23f; cursor: pointer; margin-right: 6px; }
+    #pad { position: fixed; left: 0; right: 0; bottom: 0; height: 96px; display: flex; gap: 8px; padding: 8px; box-sizing: border-box; background: #12161f; }
+    #pad button { flex: 1; min-width: 0; margin: 0; padding: 4px; font-size: 18px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #pad button.held { background: #fff; }
     #version { margin-top: 6px; font-size: 13px; opacity: 0.7; }
   </style>
   <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
@@ -23,6 +26,17 @@
     <div id="status"></div>
     <div id="version"></div>
   </header>
+  <nav id="pad">
+    <button data-keys="ArrowLeft">&#9664;<br>Left</button>
+    <button data-keys="ArrowRight">&#9654;<br>Right</button>
+    <button data-keys="ArrowLeft Space">&#8598;<br>Jump left</button>
+    <button data-keys="Space">&#9650;<br>Jump</button>
+    <button data-keys="ArrowRight Space">&#8599;<br>Jump right</button>
+    <button data-keys="ArrowUp">Door</button>
+    <button data-keys="KeyF">Axe</button>
+    <button id="run">Run: off</button>
+    <button data-keys="KeyR">Restart</button>
+  </nav>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

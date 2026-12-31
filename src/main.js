@@ -10,7 +10,7 @@ import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '6'; // shown on screen; raise it with each release
+const VERSION = '7'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -43,16 +43,19 @@ addEventListener('keydown', (e) => {
 });
 $('music').addEventListener('click', () => { music.toggle(); showMusic(); });
 
+// The desktop view sits above the row of on-screen buttons.
+const viewHeight = () => innerHeight - $('pad').offsetHeight;
+
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(innerWidth, viewHeight());
 renderer.xr.enabled = true;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / viewHeight(), 0.02, 30);
 scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x4a4f63, 1.9));
 
 const wallGroup = new THREE.Group(); // wall space
@@ -162,9 +165,9 @@ function updatePreviewCamera(dt) {
 
 addEventListener('resize', () => {
   if (renderer.xr.isPresenting) return;
-  camera.aspect = innerWidth / innerHeight;
+  camera.aspect = innerWidth / viewHeight();
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, viewHeight());
 });
 
 // ---------- headset ----------
