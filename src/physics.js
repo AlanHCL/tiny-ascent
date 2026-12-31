@@ -100,7 +100,9 @@ export function stepPlayer(s, input, level, dt) {
   // Letting go early gives a shorter hop.
   if (s.jumping && s.knock <= 0 && !input.jump && s.vy > JUMP_SPEED * 0.45) s.vy = JUMP_SPEED * 0.45;
 
-  s.x = Math.max(0.02, Math.min(level.width - 0.02, s.x + s.vx * dt));
+  // A tower has no ends: walking right round brings you back.
+  s.x = level.wrap ? (s.x + s.vx * dt + level.width) % level.width
+    : Math.max(0.02, Math.min(level.width - 0.02, s.x + s.vx * dt));
 
   if (s.grounded) {
     if (!standsOn(level.platforms[s.platform], s.x)) {

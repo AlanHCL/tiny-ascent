@@ -2,6 +2,7 @@
 // this folds positions back round the corners of the room for drawing. No rendering here.
 
 import { toWall, wallFeatures } from './room.js';
+import { towerLocate } from './towershape.js';
 
 const JOIN = 0.6; // walls whose ends are this close count as neighbours
 
@@ -43,6 +44,7 @@ export function wallIndexAt(strip, x) {
  * keeping at least that far from the corners makes movement round them continuous.
  */
 export function locate(strip, x, y, depth) {
+  if (strip.tower) return towerLocate(strip.tower, x, y, depth);
   const wall = wallIndexAt(strip, x);
   const f = strip.frames[wall];
   let u = x - strip.starts[wall];

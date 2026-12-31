@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateLevel, STEP } from '../src/level.js';
+import { generateLevel, generateTower, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
 import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
@@ -26,9 +26,14 @@ function run(player, level, input, until, limit = 12) {
   return false;
 }
 
-const walkTo = (player, level, x) =>
-  run(player, level, () => ({ ...idle, move: Math.abs(x - player.x) < 0.004 ? 0 : Math.sign(x - player.x) }),
-    () => Math.abs(x - player.x) < 0.004);
+// The signed distance to x, going the short way round on a tower.
+const toward = (level, x, from) => (level.wrap ? ((((x - from) % level.width) + 1.5 * level.width) % level.width) - level.width / 2 : x - from);
+
+const walkTo = (player, level, x) => {
+  const gap = () => toward(level, x, player.x);
+  return run(player, level, () => ({ ...idle, move: Math.abs(gap()) < 0.004 ? 0 : Math.sign(gap()) }),
+    () => Math.abs(gap()) < 0.004);
+};
 
 /** Plays the generated route using the real physics. */
 function climb(level) {
@@ -41,15 +46,17 @@ function climb(level) {
       stepPlayer(player, idle, level, DT);
       assert.ok(run(player, level, { ...idle, up: true }, () => !player.door), `leg ${i}: door`);
     } else {
-      const dir = to.x0 + to.x1 > from.x0 + from.x1 ? 1 : -1;
+      const dir = toward(level, (to.x0 + to.x1) / 2, (from.x0 + from.x1) / 2) > 0 ? 1 : -1;
+      // On a tower, the next ledge may be just the other side of where the circle joins up.
+      const near = toward(level, to.x0, from.x0) - (to.x0 - from.x0);
       const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
       const takeoff = from.kind === 'floor'
         ? (to.x0 + to.x1) / 2
-        : clamp(dir > 0 ? to.x0 - 0.07 : to.x1 + 0.07, from.x0, from.x1);
+        : clamp(dir > 0 ? near + to.x0 - 0.07 : near + to.x1 + 0.07, from.x0, from.x1);
       const landing = from.kind === 'floor' ? takeoff : dir > 0 ? to.x0 + 0.05 : to.x1 - 0.05;
       assert.ok(walkTo(player, level, takeoff), `leg ${i}: walk to take-off`);
       run(player, level, (t) => ({
-        move: Math.abs(landing - player.x) < 0.004 ? 0 : Math.sign(landing - player.x),
+        move: Math.abs(toward(level, landing, player.x)) < 0.004 ? 0 : Math.sign(toward(level, landing, player.x)),
         jump: true, jumpPressed: t === 0, up: false,
       }), () => player.grounded && player.platform === to.id, 1.5);
     }
@@ -353,6 +360,19 @@ test('walls marked by hand make a room the game can use', () => {
   for (const [i, f] of frames.entries()) assert.ok(f.normal.every((v, k) => Math.abs(v - planes[i].normal[k]) < 1e-9));
   assert.equal(chainWalls(frames[0], frames).length, 4);
   assert.ok(packRoom(planes, [0, 1.6, 0], planes[0]));
+});
+
+test('every tower can be climbed, spiralling round and through the middle', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const level = generateTower({ width: Math.PI * 0.9, height: 1.8, seed });
+    assert.ok(level.goal.y > 1.3, `seed ${seed}: only reaches ${level.goal.y}`);
+    assert.ok(level.doors.length >= 2, `seed ${seed}: no caves`);
+    try {
+      assert.ok(climb(level).won);
+    } catch (e) {
+      throw new Error(`seed ${seed}: ${e.message}`);
+    }
+  }
 });
 
 test('falling opens the paraglider and lands gently', () => {

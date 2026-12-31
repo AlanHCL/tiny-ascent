@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { generateLevel } from './level.js';
+import { generateLevel, generateTower } from './level.js';
 import { createPlayer, stepPlayer } from './physics.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
@@ -15,10 +15,12 @@ import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhon
 import { createRoomView } from './roomview.js';
 import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
+import { towerStrip, towerAngle, towerRadius } from './towershape.js';
+import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '18'; // shown on screen; raise it with each release
+const VERSION = '19'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -92,6 +94,19 @@ const shadowMaterial = new THREE.ShadowMaterial({ opacity: 0.28 });
 let litWall = -1;
 
 function lightWall(index) {
+  if (strip.tower) {
+    // The sun comes round with the climber, so that his side of the mountain is lit.
+    index = Math.round(player.x * 8);
+    if (index === litWall) return;
+    litWall = index;
+    const { center, height } = strip.tower;
+    const angle = towerAngle(strip.tower, index / 8) - 0.35;
+    sun.target.position.set(center[0], height / 2, center[2]);
+    sun.position.set(center[0] + Math.sin(angle) * 1.6, height / 2 + 1.3, center[2] + Math.cos(angle) * 1.6);
+    Object.assign(sun.shadow.camera, { left: -1.3, right: 1.3, top: 1.3, bottom: -1.3, near: 0.1, far: 5 });
+    sun.shadow.camera.updateProjectionMatrix();
+    return;
+  }
   if (index === litWall) return;
   litWall = index;
   const { origin, right, normal, width, height } = strip.frames[index];
@@ -136,10 +151,10 @@ function placeWall(first, others, planes) {
 function newLevel() {
   for (const group of wallGroups.children) group.traverse((o) => o.geometry?.dispose());
   wallGroups.clear();
-  level = generateLevel({
-    width: strip.width, height: strip.height, ...features, seed, tour: strip.frames.length > 1, seams: strip.seams,
-  });
-  levelMeshes = strip.frames.map((f, i) => {
+  const size = { width: strip.width, height: strip.height, seed };
+  level = strip.tower ? generateTower(size)
+    : generateLevel({ ...size, ...features, tour: strip.frames.length > 1, seams: strip.seams });
+  levelMeshes = strip.tower ? buildTowerMeshes() : strip.frames.map((f, i) => {
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
     group.matrix.makeBasis(
@@ -155,8 +170,25 @@ function newLevel() {
   });
   litWall = -1;
   const first = strip.frames[0].width;
-  place(sign, Math.min(first - 0.32, Math.max(0.32, first / 2)), strip.height + 0.12, 0.02);
+  if (strip.tower) sign.position.set(strip.tower.center[0], strip.height + 0.65, strip.tower.center[2]);
+  else place(sign, Math.min(first - 0.32, Math.max(0.32, first / 2)), strip.height + 0.12, 0.02);
   restart();
+}
+
+/** The mountain, its ledges and caves wrapped round it, and the flag on top. */
+function buildTowerMeshes() {
+  const ledges = bend(buildLevel({ platforms: level.platforms, doors: level.doors, goal: null }), strip.tower);
+  const flag = buildLevel({ platforms: [], doors: [], goal: { x: 0, y: 0 } });
+  place(flag, level.goal.x, level.goal.y, 0);
+  wallGroups.add(buildMountain(strip.tower), ledges, flag);
+  return [flag];
+}
+
+/** Puts a tower on the floor at `spot`, its start facing `viewer`. */
+function placeTower(spot, viewer) {
+  strip = towerStrip(spot, viewer);
+  features = { keepouts: [], ledges: [] };
+  newLevel();
 }
 
 function restart() {
@@ -170,6 +202,14 @@ function restart() {
 }
 
 // ---------- desktop preview ----------
+
+const towerGround = new THREE.Mesh(
+  new THREE.CircleGeometry(2.2, 64).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0x8a7866, roughness: 1 }),
+);
+towerGround.receiveShadow = true;
+towerGround.visible = false;
+scene.add(towerGround);
 
 const demoRoom = new THREE.Group();
 {
@@ -203,7 +243,7 @@ scene.add(demoSides);
 
 // How much of the wall the flat view shows: half the height and width to fit, in metres.
 // AR is never zoomed: there you just walk closer.
-const ZOOMS = [['Near', 0.42], ['Medium', 0.7], ['Whole wall', Infinity]];
+const ZOOMS = [['Near', 0.42], ['Medium', 0.7], ['Whole view', Infinity]];
 // Small screens start near; there is room to see more on a tablet or computer.
 let zoom = Math.min(innerWidth, innerHeight) < 600 ? 0.42 : 0.7;
 const zoomName = () => ZOOMS.reduce((best, z) => (Math.abs(z[1] - zoom) < Math.abs(best[1] - zoom) || zoom === z[1] ? z : best), ZOOMS[0])[0];
@@ -254,7 +294,33 @@ const focus = new THREE.Vector3(0, 1.22, -1.5);
 const eye = new THREE.Vector3(0, 1.22, 1);
 const target = new THREE.Vector3();
 const wanted = new THREE.Vector3();
+let cameraAngle = null;
+
+/** On a tower the camera swings round to stay in front of the climber. */
+function updateTowerCamera(dt) {
+  const tower = strip.tower;
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const whole = !Number.isFinite(zoom);
+  const aim = towerAngle(tower, player.x);
+  cameraAngle ??= aim;
+  cameraAngle += Math.atan2(Math.sin(aim - cameraAngle), Math.cos(aim - cameraAngle)) * Math.min(1, dt * 4);
+  const distance = whole ? Math.max((tower.height / 2 + 0.3) / half, 0.8 / (half * camera.aspect))
+    : Math.max(zoom / half, zoom / (half * camera.aspect));
+  const y = whole ? tower.height / 2 + 0.1 : Math.max(player.y + 0.08, distance * half - 0.14);
+  const radius = towerRadius(tower, y);
+  const [cx, , cz] = tower.center;
+  const out = (r) => [cx + Math.sin(cameraAngle) * r, y, cz + Math.cos(cameraAngle) * r];
+  focus.lerp(target.set(...out(radius)), Math.min(1, dt * 5));
+  eye.lerp(wanted.set(...out(radius + distance)), Math.min(1, dt * 5));
+  // Never let the glide between two views pass through the mountain.
+  const flat = Math.hypot(eye.x - cx, eye.z - cz);
+  if (flat < radius + distance * 0.9) eye.set(...out(radius + distance));
+  camera.position.copy(eye);
+  camera.lookAt(focus);
+}
+
 function updatePreviewCamera(dt) {
+  if (strip.tower) return updateTowerCamera(dt);
   const around = strip.frames.length > 1;
   const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const whole = !Number.isFinite(zoom);
@@ -336,6 +402,7 @@ function scanRoom() {
 // ---------- marking walls by hand ----------
 
 let marked = null; // walls marked this AR session, used instead of the scan
+let roomCentre = null; // the middle of the scanned floor, if there is one
 let corners = [];
 let wallHeight = HEIGHTS.start;
 let markNote = '';
@@ -371,6 +438,40 @@ function startMarking() {
   drawGuides();
   stage.visible = picker.visible = false;
   guides.visible = pointer.visible = prompt.visible = true;
+}
+
+function startPlacing() {
+  closeMenu();
+  mode = 'placing';
+  stopMarking();
+  stage.visible = picker.visible = false;
+  pointer.visible = prompt.visible = true;
+}
+
+function updatePlacing(input) {
+  const { head, forward } = headPose();
+  const from = new THREE.Vector3().setFromMatrixPosition(activeController.matrixWorld);
+  const dir = new THREE.Vector3(0, 0, -1).transformDirection(activeController.matrixWorld);
+  const aimed = floorHit(from.toArray(), dir.toArray());
+  pointer.scale.z = aimed ? from.distanceTo(new THREE.Vector3(...aimed)) : 2;
+  reticle.visible = Boolean(aimed);
+  if (aimed) reticle.position.set(aimed[0], 0.006, aimed[2]);
+  prompt.position.copy(head).addScaledVector(forward, 1);
+  prompt.lookAt(head);
+  prompt.position.y -= 0.25;
+  prompt.setText(`Tower mode\nPoint at the floor and pull the trigger\nA: ${roomCentre ? 'middle of the room' : 'just in front of you'}\nLeave about 1 m clear all round. Y: cancel`);
+
+  let spot = input.selectPressed ? aimed : null;
+  if (input.jumpPressed) {
+    const flat = new THREE.Vector3(forward.x, 0, forward.z).normalize();
+    spot = roomCentre ?? [head.x + flat.x * 1.4, 0, head.z + flat.z * 1.4];
+  }
+  if (!spot) return;
+  placeTower(spot, head.toArray());
+  reticle.visible = false;
+  mode = 'playing';
+  stage.visible = true;
+  pointer.visible = prompt.visible = false;
 }
 
 function stopMarking() {
@@ -509,6 +610,8 @@ function updatePicking(xrFrame, input) {
   const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
   const reported = readPlanes(xrFrame);
   const planes = marked ?? tidyRoom(reported, head.toArray());
+  const floor = reported.find((p) => p.label === 'floor');
+  if (floor) roomCentre = [0, 1, 2].map((i) => (i === 1 ? 0 : floor.points.reduce((sum, p) => sum + p[i], 0) / floor.points.length));
   const surfaces = planes.filter((p) => p.label === 'wall');
   const framed = (p, minWidth) => {
     const f = wallFrame(p, head.toArray(), minWidth);
@@ -568,7 +671,7 @@ function updatePicking(xrFrame, input) {
   const extent = allAround ? `all round the room (${route.length || walls.length} walls)` : 'one wall';
   const source = marked ? `Using the walls you marked (v${VERSION})`
     : `Using ${planes.filter((p) => p.label === 'wall').length} of ${reported.filter((p) => p.label === 'wall').length} walls reported (v${VERSION})`;
-  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan again   Grip: mark walls myself'}\n${source}`);
+  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan again  Grip: mark  Y: tower'}\n${source}`);
 
   if (input.selectPressed && aimed) playOn(aimed.wall, joinable, planes, head);
 }
@@ -583,7 +686,7 @@ function headPose() {
 
 function closeMenu() {
   menu.close();
-  pointer.visible = mode === 'picking' || mode === 'marking';
+  pointer.visible = ['picking', 'marking', 'placing'].includes(mode);
 }
 
 /** The options, opened with the menu button (or Y). The game waits while it is up. */
@@ -598,12 +701,16 @@ function openMenu() {
     items.push(
       { label: 'Restart the climb', run: then(restart) },
       { label: 'New layout', run: then(() => { seed++; newLevel(); }) },
-      { label: 'Choose a wall or rescan', run: then(startPicking) },
+      { label: strip.tower ? 'Back to walls' : 'Choose a wall or rescan', run: then(startPicking) },
     );
   }
   if (mode === 'marking') items.push({ label: 'Cancel marking', run: then(startPicking) });
-  else items.push({ label: 'Mark walls myself', run: then(startMarking) });
-  if (mode !== 'marking') items.push(
+  else if (mode === 'placing') items.push({ label: 'Cancel tower', run: then(startPicking) });
+  else items.push(
+    { label: strip?.tower && mode === 'playing' ? 'Move the tower' : 'Tower mode', run: then(startPlacing) },
+    { label: 'Mark walls myself', run: then(startMarking) },
+  );
+  if (mode === 'picking' || (mode === 'playing' && !strip.tower)) items.push(
     {
       label: `Walls: ${allAround ? 'all round' : 'one'} (change)`,
       run: then(() => {
@@ -645,7 +752,7 @@ async function enterAR() {
     $('status').textContent = `Could not start AR: ${e.message}`;
     return;
   }
-  demoRoom.visible = demoSides.visible = false;
+  demoRoom.visible = demoSides.visible = towerGround.visible = false;
   if (roomView) roomView.visible = false;
   captureAsked = false;
   startPicking();
@@ -654,7 +761,7 @@ async function enterAR() {
     mode = 'preview';
     menu.close();
     stopMarking();
-    marked = null; // positions are only good for this session
+    marked = roomCentre = null; // positions are only good for this session
     stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
     showPreview();
@@ -662,7 +769,7 @@ async function enterAR() {
   });
   // Recentring the headset moves the origin, so the wall has to be chosen again.
   renderer.xr.getReferenceSpace()?.addEventListener('reset', () => {
-    marked = null; // the marks moved with the origin
+    marked = roomCentre = null; // the marks moved with the origin
     startPicking();
   });
 }
@@ -670,15 +777,22 @@ async function enterAR() {
 let showMine = false; // play in the saved room rather than the pretend one
 let roomView = null;
 
+let webTower = false; // the Wall / Tower choice on the web page
+
 function showPreview() {
-  const saved = showMine ? loadRoom() : null;
+  const saved = showMine && !webTower ? loadRoom() : null;
   if (roomView) {
     scene.remove(roomView);
     roomView.dispose();
     roomView = null;
   }
-  demoRoom.visible = !saved;
-  demoSides.visible = !saved && allAround;
+  demoRoom.visible = !saved && !webTower;
+  demoSides.visible = !saved && !webTower && allAround;
+  towerGround.visible = webTower;
+  if (webTower) {
+    placeTower([0, 0, 0], [0, 1.5, 3]);
+    return;
+  }
   if (saved) {
     roomView = createRoomView(saved, photoFor);
     scene.add(roomView);
@@ -690,6 +804,20 @@ function showPreview() {
   const frames = planes.filter((p) => p.label === 'wall').map((p) => wallFrame(p, [0, 1.5, 0]));
   placeWall(frames[0], frames, planes);
 }
+
+function showShape() {
+  $('shape-wall').setAttribute('aria-pressed', !webTower);
+  $('shape-tower').setAttribute('aria-pressed', webTower);
+  $('walls').disabled = webTower;
+}
+function chooseShape(tower) {
+  webTower = tower;
+  showShape();
+  if (!session) showPreview();
+}
+$('shape-wall').addEventListener('click', () => chooseShape(false));
+$('shape-tower').addEventListener('click', () => chooseShape(true));
+showShape();
 
 const showWalls = () => { $('walls').textContent = `Walls: ${allAround ? 'all round the room' : 'one'}`; };
 showWalls();
@@ -804,6 +932,8 @@ renderer.setAnimationLoop((now, xrFrame) => {
     if (xrFrame) updatePicking(xrFrame, input);
   } else if (mode === 'marking') {
     updateMarking(input);
+  } else if (mode === 'placing') {
+    updatePlacing(input);
   } else {
     const waiting = paused();
     if (!waiting && input.newLevelPressed) {

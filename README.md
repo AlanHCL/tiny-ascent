@@ -43,7 +43,7 @@ the default room or your own, one wall or all round, a new layout, music, and ho
 to play. **Menu** (or Escape) brings it back and pauses the game.
 
 The flat view follows the climber up close. The zoom button (or C, or pinching)
-switches to a wider view or the whole wall. AR options appear only on headsets.
+switches to a wider view or the whole view. AR options appear only on headsets.
 
 ## Controls
 
@@ -100,6 +100,13 @@ In AR, press **Y**. (The Quest keeps the menu button for its own menu.) The game
 and press A, to carry on, restart, choose a wall or rescan, switch between one
 wall and all round, turn music on or off, or leave AR. To go back into AR, press
 **Start in my room** on the web page.
+
+## Tower mode
+
+A mountain in the middle of the floor, with the ledges spiralling up it and caves
+that tunnel through to the far side. On the web page choose **Tower** on the
+splash screen. In AR open the options (**Y**), pick **Tower mode**, then point at
+the floor and pull the trigger, or press **A** for the middle of the room.
 
 ## Marking walls yourself
 

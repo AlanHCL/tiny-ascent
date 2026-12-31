@@ -245,3 +245,126 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
 
   return { width, height, platforms, doors, path, goal, startX: tour ? 0.2 : width / 2 };
 }
+
+/**
+ * A route that spirals up a tower. x runs round it and wraps (0 and `width` are the same
+ * place), height rises as you go right, and caves tunnel through to the far side.
+ */
+export function generateTower({ width, height, seed = 1 }) {
+  const rng = makeRng(seed);
+  const between = (lo, hi) => lo + rng() * (hi - lo);
+  const topY = height - 0.25;
+  const platforms = [{ id: 0, x0: 0, x1: width, y: 0, kind: 'floor' }];
+  const doors = [];
+  const path = [];
+  const add = (p) => {
+    const platform = { id: platforms.length, ...p };
+    platforms.push(platform);
+    return platform;
+  };
+  const wrapped = (x) => ((x % width) + width) % width;
+  const gapBetween = (a, b) => Math.max(a.x0 - b.x1, b.x0 - a.x1);
+  const crowds = (x0, x1, y, rows = 0.9) => platforms.some((p) =>
+    p.id !== 0 && Math.abs(p.y - y) < STEP * rows && gapBetween(p, { x0, x1 }) < 0.08);
+
+  /** The next ledge to the right, one row up or level. Ledges never cross the x = 0 line. */
+  function jumpFrom(cur, rise) {
+    const y = cur.y + (rise ? STEP : 0);
+    for (let i = 0; i < 20; i++) {
+      let w = between(0.2, 0.32);
+      let x0 = cur.x1 + between(0.05, 0.1);
+      if (x0 >= width - 0.02) x0 = Math.max(0.02, x0 - width);
+      else if (x0 + w > width - 0.02) {
+        if (width - 0.02 - x0 >= 0.16) w = width - 0.02 - x0;
+        else if (width - cur.x1 + 0.02 <= 0.14) x0 = 0.02;
+        else return null;
+      }
+      if (!crowds(x0, x0 + w, y)) return { x0, x1: x0 + w, y, kind: 'path' };
+    }
+    return null;
+  }
+
+  /** A cave through the middle: in on this side, out on the other. */
+  function caveFrom(cur) {
+    const exit = doors.find((d) => d.platform === cur.id);
+    const entryX = cur.x1 - 0.06;
+    if (cur.id === 0 || (exit && entryX - exit.x < DOOR_W + 0.02)) return null;
+    const far = wrapped((cur.x0 + cur.x1) / 2 + width / 2);
+    for (let i = 0; i < 40; i++) {
+      const w = between(0.32, 0.4);
+      const x0 = Math.max(0.02, Math.min(width - w - 0.02, far - w / 2 + between(-0.02, 0.02) * (1 + i / 4)));
+      const y = Math.min(cur.y + (i < 25 && cur.y + 2 * STEP <= topY ? 2 : 1) * STEP, topY);
+      if (y > cur.y + 1e-6 && !crowds(x0, x0 + w, y, 1.9)) return { entryX, next: { x0, x1: x0 + w, y, kind: 'path' } };
+    }
+    return null;
+  }
+
+  let cur = add({ x0: 0.35, x1: 0.65, y: STEP, kind: 'path' });
+  path.push({ type: 'jump', from: 0, to: cur.id });
+  let sinceCave = 0;
+  let caveEvery = 3;
+  let jumps = 0;
+  while (cur.y + STEP <= topY + 1e-6) {
+    let cave = sinceCave >= caveEvery ? caveFrom(cur) : null;
+    // Two jumps up, then one on the level, so the spiral winds further round.
+    const hop = cave ? null : jumpFrom(cur, jumps % 3 !== 2) ?? jumpFrom(cur, true);
+    if (!cave && !hop) cave = caveFrom(cur);
+    if (cave) {
+      const from = cur;
+      cur = add(cave.next);
+      const pair = doors.length / 2;
+      doors.push({ id: doors.length, pair, x: cave.entryX, y: from.y, platform: from.id, to: doors.length + 1 });
+      doors.push({ id: doors.length, pair, x: cur.x0 + 0.06, y: cur.y, platform: cur.id, to: doors.length - 1 });
+      path.push({ type: 'door', from: from.id, to: cur.id, door: doors.length - 2 });
+      sinceCave = 0;
+      caveEvery = 3 + Math.floor(rng() * 3);
+    } else if (hop) {
+      const next = add(hop);
+      path.push({ type: 'jump', from: cur.id, to: next.id });
+      cur = next;
+      sinceCave++;
+      jumps++;
+    } else break;
+  }
+  const goal = { platform: cur.id, x: (cur.x0 + cur.x1) / 2, y: cur.y };
+
+  const doorIn = (x0, x1, y0, y1) => doors.some((d) => overlaps(
+    { x0, x1, y0, y1 }, { x0: d.x - DOOR_W, x1: d.x + DOOR_W, y0: d.y, y1: d.y + DOOR_H },
+  ));
+  // Nothing just above a level jump, where it would catch the climber.
+  const catches = (x0, x1, y) => path.some((leg) => {
+    const from = platforms[leg.from];
+    const to = platforms[leg.to];
+    return leg.type === 'jump' && from.y === to.y && y > to.y && y < to.y + STEP * 1.5 &&
+      gapBetween({ x0, x1 }, { x0: Math.min(from.x0, to.x0), x1: Math.max(from.x1, to.x1) }) < 0.05;
+  });
+
+  // The Yeti, high up and across the mountain from the summit, with room around him.
+  lair: for (let y = goal.y - STEP; y >= 3 * STEP; y -= STEP) {
+    for (let off = 0; off < width / 2; off += 0.04) {
+      for (const side of [1, -1]) {
+        const x0 = wrapped(goal.x + width / 2 + side * off) - 0.09;
+        const x1 = x0 + 0.18;
+        if (x0 < 0.02 || x1 > width - 0.02) continue;
+        if (crowds(x0 - 0.05, x1 + 0.05, y, 1.3) || doorIn(x0 - 0.05, x1 + 0.05, y - STEP, y + 0.22)) continue;
+        add({ x0, x1, y, kind: 'lair' });
+        break lair;
+      }
+    }
+  }
+  const lair = platforms.find((p) => p.kind === 'lair');
+
+  // Side ledges for exploring and for catching a glide.
+  for (let i = 0, added = 0; i < 160 && added < 9; i++) {
+    const y = STEP * (1 + Math.floor(rng() * Math.max(1, Math.round(topY / STEP) - 1)));
+    const w = between(0.14, 0.24);
+    const x0 = between(0.02, width - w - 0.02);
+    if (y >= goal.y || crowds(x0 - 0.05, x0 + w + 0.05, y) || catches(x0, x0 + w, y)) continue;
+    if (doorIn(x0, x0 + w, y - 0.03, y + 0.02)) continue;
+    if (lair && y >= lair.y - STEP && y < lair.y + 0.25 && gapBetween(lair, { x0, x1: x0 + w }) < 0.05) continue;
+    add({ x0, x1: x0 + w, y, kind: 'extra' });
+    added++;
+  }
+
+  return { width, height, platforms, doors, path, goal, startX: 0.2, wrap: true };
+}
