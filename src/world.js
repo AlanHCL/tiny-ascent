@@ -119,27 +119,51 @@ function arch(path, width, height) {
   return path;
 }
 
-/** A doorway: a stone arch with snow on it and a glow in the colour of its pair. */
-function doorway(group, d) {
-  const colour = DOOR_COLOURS[d.pair % DOOR_COLOURS.length];
-  const frameMaterial = mat(colour, { roughness: 0.4, emissive: colour, emissiveIntensity: 0.25 });
-  const outline = arch(new THREE.Shape(), DOOR_W + 0.026, DOOR_H + 0.013);
-  outline.holes.push(arch(new THREE.Path(), DOOR_W, DOOR_H));
-  const frame = new THREE.ExtrudeGeometry(outline, {
-    depth: 0.016, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 2, curveSegments: 18,
-  });
-  shape(group, frame, frameMaterial, d.x, d.y, 0.004);
-  const inside = arch(new THREE.Shape(), DOOR_W, DOOR_H);
-  shape(group, new THREE.ShapeGeometry(inside, 18), mat(0x0d0a16), d.x, d.y, 0.003);
-  const glow = new THREE.ShapeGeometry(arch(new THREE.Shape(), DOOR_W * 0.62, DOOR_H * 0.8), 18);
-  shape(group, glow, new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.35 }), d.x, d.y, 0.0045);
+const CAVE_ROCK = [mat(0x59616e, { flatShading: true }), mat(0x737b88, { flatShading: true }), mat(0x454c58, { flatShading: true })];
+const CAVE_DARK = mat(0x07060b, { roughness: 1 });
 
-  const cap = new THREE.TorusGeometry(DOOR_W / 2 + 0.008, 0.007, 8, 18, Math.PI * 0.7);
-  shape(group, cap, SNOW, d.x, d.y + DOOR_H - DOOR_W / 2 + 0.009, 0.016).rotation.z = Math.PI * 0.15;
-  // Dots show which pair a door belongs to even without colour.
+/** A doorway: a rocky cave mouth with snow on it, lit from inside in the colour of its pair. */
+function cave(group, d) {
+  const rng = makeRng(d.id * 4111 + Math.round(d.y * 1000));
+  const colour = DOOR_COLOURS[d.pair % DOOR_COLOURS.length];
+  const mouth = (w, h) => new THREE.ShapeGeometry(arch(new THREE.Shape(), w, h), 16);
+  shape(group, mouth(DOOR_W * 1.04, DOOR_H * 0.98), CAVE_DARK, d.x, d.y, 0.003);
+  for (const [scale, opacity] of [[0.66, 0.16], [0.4, 0.22]]) {
+    shape(group, mouth(DOOR_W * scale, DOOR_H * (scale + 0.12)),
+      new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity }), d.x, d.y, 0.003 + (1 - scale) * 0.002);
+  }
+
+  const boulder = (x, y, radius, z) => {
+    const rock = shape(group, new THREE.DodecahedronGeometry(radius, 0), CAVE_ROCK[Math.floor(rng() * 3)], x, y, z);
+    rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    rock.scale.set(0.85 + rng() * 0.35, 0.85 + rng() * 0.35, 0.75);
+  };
+  const r = DOOR_W / 2;
+  const spring = DOOR_H - r; // where the sides of the mouth start to curve over
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      boulder(d.x + side * (r + 0.008 + rng() * 0.006), d.y + 0.01 + (i * spring) / 5, 0.015 + rng() * 0.008 - i * 0.001, 0.012);
+    }
+    boulder(d.x + side * (r + 0.022), d.y + 0.012, 0.018, 0.008);
+  }
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * Math.PI;
+    boulder(d.x + Math.cos(a) * (r + 0.012), d.y + spring + Math.sin(a) * (r + 0.012), 0.015 + rng() * 0.007, 0.012);
+  }
+
+  const cap = new THREE.TorusGeometry(r + 0.024, 0.008, 8, 18, Math.PI * 0.62);
+  shape(group, cap, SNOW, d.x, d.y + spring + 0.004, 0.018).rotation.z = Math.PI * 0.19;
+  for (const at of [-0.024, -0.008, 0.012, 0.026]) {
+    const length = 0.012 + rng() * 0.018;
+    const icicle = shape(group, new THREE.ConeGeometry(0.0028, length, 6), ICE,
+      d.x + at, d.y + spring + Math.sqrt(r * r - at * at) - length / 2, 0.022);
+    icicle.rotation.x = Math.PI;
+  }
+  // Crystals in the pair's colour, one to four of them, show which caves connect.
+  const crystal = mat(colour, { roughness: 0.25, emissive: colour, emissiveIntensity: 0.6, flatShading: true });
   for (let i = 0; i <= d.pair % 4; i++) {
-    shape(group, new THREE.SphereGeometry(0.0048, 10, 8), frameMaterial,
-      d.x + (i - (d.pair % 4) / 2) * 0.015, d.y + DOOR_H + 0.038, 0.006);
+    shape(group, new THREE.OctahedronGeometry(0.0085), crystal,
+      d.x + (i - (d.pair % 4) / 2) * 0.018, d.y + DOOR_H + 0.043, 0.012).scale.y = 1.5;
   }
 }
 
@@ -182,7 +206,13 @@ export function buildLevel(level) {
     ledge(group, p, snows[p.kind]);
   }
 
-  for (const d of level.doors) doorway(group, d);
+  for (const d of level.doors) cave(group, d);
+
+  if (!level.goal) {
+    const merged = mergeByMaterial(group);
+    merged.wave = () => {};
+    return merged;
+  }
 
   const flag = new THREE.Group();
   flag.position.set(level.goal.x, level.goal.y, 0.02);

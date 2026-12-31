@@ -21,7 +21,8 @@ export function makeRng(seed) {
 
 const overlaps = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
-export function generateLevel({ width, height, keepouts = [], ledges = [], seed = 1 }) {
+/** `tour` makes a route that travels the whole width once; `seams` are corners to keep doorways off. */
+export function generateLevel({ width, height, keepouts = [], ledges = [], seed = 1, tour = false, seams = [] }) {
   const rng = makeRng(seed);
   const between = (lo, hi) => lo + rng() * (hi - lo);
 
@@ -44,6 +45,8 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
     x0 >= 0.02 && x1 <= width - 0.02 &&
     !blocked.some((k) => overlaps({ x0, x1, y0: y - 0.03, y1: y + headroom }, k));
 
+  const offCorner = (x, room = 0.09) => seams.every((s) => Math.abs(x - s) > room);
+
   /** A ledge for the Yeti, as close as possible to the highest doorway. */
   function addLair() {
     const top = doors.reduce((best, d) => (!best || d.y > best.y ? d : best), null);
@@ -53,9 +56,10 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
     for (let y = STEP; y <= topY + 1e-6; y += STEP) {
       for (let x0 = 0.03; x0 + w <= width - 0.03; x0 += 0.03) {
         const x1 = x0 + w;
-        if (!isClear(x0, x1, y)) continue;
+        if (!isClear(x0, x1, y) || !offCorner(x0 + w / 2, 0.14)) continue;
         // Keep a clear space round him: no ledges or doorways through his body.
-        const space = { x0: x0 - 0.05, x1: x1 + 0.05, y0: y - 0.12, y1: y + 0.22 };
+        // ...and nothing one row below, or a jump from there would land the climber on him.
+        const space = { x0: x0 - 0.05, x1: x1 + 0.05, y0: y - STEP - 0.02, y1: y + 0.22 };
         const busy = platforms.some((p) => p.id !== 0 && overlaps(space, { x0: p.x0, x1: p.x1, y0: p.y - 0.01, y1: p.y + 0.01 })) ||
           doors.some((d) => overlaps(space, { x0: d.x - DOOR_W / 2, x1: d.x + DOOR_W / 2, y0: d.y, y1: d.y + DOOR_H }));
         if (busy) continue;
@@ -90,7 +94,7 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
       ? (exit.x < mid ? cur.x1 - 0.06 : cur.x0 + 0.06)
       : (rng() < 0.5 ? cur.x0 + 0.06 : cur.x1 - 0.06);
     if (exit && Math.abs(exit.x - entryX) < DOOR_W + 0.02) return null;
-    if (!isClear(entryX - DOOR_W / 2, entryX + DOOR_W / 2, cur.y, DOOR_H + 0.01)) return null;
+    if (!offCorner(entryX) || !isClear(entryX - DOOR_W / 2, entryX + DOOR_W / 2, cur.y, DOOR_H + 0.01)) return null;
 
     for (let i = 0; i < 40; i++) {
       const rows = cur.y + 2 * STEP <= topY && i < 30 ? 2 : 1;
@@ -98,7 +102,52 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
       const w = between(0.32, 0.4);
       const x0 = between(0.03, width - w - 0.03);
       const far = Math.abs(x0 + w / 2 - mid) > Math.min(0.7, width * 0.3);
-      if ((far || i > 20) && isClear(x0, x0 + w, y, DOOR_H + 0.01)) {
+      if ((far || i > 20) && offCorner(x0 + 0.06) && offCorner(x0 + w - 0.06) && isClear(x0, x0 + w, y, DOOR_H + 0.01)) {
+        return { entryX, next: { x0, x1: x0 + w, y, kind: 'path' } };
+      }
+    }
+    return null;
+  }
+
+  function addDoorPair(from, door, exitX) {
+    const next = addPlatform(door.next);
+    const pair = doors.length / 2;
+    doors.push({ id: doors.length, pair, x: door.entryX, y: from.y, platform: from.id, to: doors.length + 1 });
+    doors.push({ id: doors.length, pair, x: exitX, y: next.y, platform: next.id, to: doors.length - 1 });
+    path.push({ type: 'door', from: from.id, to: next.id, door: doors.length - 2 });
+    return next;
+  }
+
+  /** The next ledge to the right, climbing no faster than the route needs to. */
+  function tryHop(cur, wantY) {
+    const up = cur.y + STEP;
+    const rise = up <= wantY + STEP / 2 && up <= topY + 1e-6;
+    const heights = rise ? [up, cur.y] : [cur.y, up, cur.y - STEP];
+    for (const y of heights) {
+      if (y < STEP - 1e-6 || y > topY + 1e-6) continue;
+      for (let i = 0; i < 10; i++) {
+        const w = between(0.2, 0.36);
+        const x0 = cur.x1 + between(MIN_GAP, MAX_GAP);
+        if (isClear(x0, x0 + w, y)) return { x0, x1: x0 + w, y, kind: 'path' };
+      }
+    }
+    return null;
+  }
+
+  /** A cave that carries the climber on to the right, past anything in the way. */
+  function tryCaveOn(cur, wantY) {
+    const mid = (cur.x0 + cur.x1) / 2;
+    const exit = doors.find((d) => d.platform === cur.id);
+    const entryX = cur.x1 - 0.06;
+    if (cur.kind === 'floor' || (exit && Math.abs(exit.x - entryX) < DOOR_W + 0.02) || (exit && exit.x > mid)) return null;
+    if (!offCorner(entryX) || !isClear(entryX - DOOR_W / 2, entryX + DOOR_W / 2, cur.y, DOOR_H + 0.01)) return null;
+    for (let i = 0; i < 80; i++) {
+      const rows = Math.floor(rng() * 3);
+      const y = Math.min(topY - ((topY - cur.y) % STEP), cur.y + rows * STEP);
+      if (i < 50 && y > wantY + 2 * STEP) continue;
+      const w = between(0.32, 0.4);
+      const x0 = cur.x1 + between(0.15, i < 40 ? 0.9 : 2.5);
+      if (offCorner(x0 + 0.06) && isClear(x0, x0 + w, y, DOOR_H + 0.01)) {
         return { entryX, next: { x0, x1: x0 + w, y, kind: 'path' } };
       }
     }
@@ -110,6 +159,34 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
   let sinceDoor = 0;
   let doorEvery = 3;
 
+  if (tour) {
+    for (let x0 = 0.3; x0 < width / 2; x0 += 0.1) {
+      if (!isClear(x0, x0 + 0.3, STEP)) continue;
+      const first = addPlatform({ x0, x1: x0 + 0.3, y: STEP, kind: 'path' });
+      path.push({ type: 'jump', from: 0, to: first.id });
+      cur = first;
+      break;
+    }
+    while (cur.kind !== 'floor' && cur.x1 < width - 0.55) {
+      const wantY = topY * Math.min(1, cur.x1 / (width - 0.8));
+      let door = sinceDoor >= doorEvery ? tryCaveOn(cur, wantY) : null;
+      const hop = door ? null : tryHop(cur, wantY);
+      if (!door && !hop) door = tryCaveOn(cur, wantY);
+      if (door) {
+        cur = addDoorPair(cur, door, door.next.x0 + 0.06);
+        sinceDoor = 0;
+        doorEvery = 4 + Math.floor(rng() * 4);
+      } else if (hop) {
+        const next = addPlatform(hop);
+        path.push({ type: 'jump', from: cur.id, to: next.id });
+        cur = next;
+        sinceDoor++;
+      } else break;
+    }
+    dir = -1;
+  }
+
+  // Climb to the top, zigzagging (after a tour, only whatever height is left).
   while (cur.y + STEP <= topY + 1e-6) {
     let door = sinceDoor >= doorEvery ? tryDoor(cur) : null;
     let jump = null;
@@ -122,13 +199,8 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
       if (!jump) door = tryDoor(cur);
     }
     if (door) {
-      const next = addPlatform(door.next);
-      const pair = doors.length / 2;
+      const next = addDoorPair(cur, door, rng() < 0.5 ? door.next.x0 + 0.06 : door.next.x1 - 0.06);
       const nextMid = (next.x0 + next.x1) / 2;
-      const exitX = rng() < 0.5 ? next.x0 + 0.06 : next.x1 - 0.06;
-      doors.push({ id: doors.length, pair, x: door.entryX, y: cur.y, platform: cur.id, to: doors.length + 1 });
-      doors.push({ id: doors.length, pair, x: exitX, y: next.y, platform: next.id, to: doors.length - 1 });
-      path.push({ type: 'door', from: cur.id, to: next.id, door: doors.length - 2 });
       cur = next;
       dir = nextMid < width / 2 ? 1 : -1;
       sinceDoor = 0;
@@ -146,12 +218,12 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
   const lair = addLair();
 
   // Side platforms for exploring and for catching a glide.
-  const extras = Math.round(width * height * 2.5);
+  const extras = Math.round(width * height * (tour ? 1.4 : 2.5));
   for (let i = 0, added = 0; i < extras * 8 && added < extras; i++) {
     const y = STEP * (1 + Math.floor(rng() * Math.max(1, Math.floor(topY / STEP) - 1)));
     const w = between(0.14, 0.26);
     const x0 = between(0.03, width - w - 0.03);
-    if (y >= goal.y || !isClear(x0, x0 + w, y)) continue;
+    if ((!tour && y >= goal.y) || !isClear(x0, x0 + w, y)) continue;
     // Nothing through the Yeti's head.
     if (lair && y >= lair.y && y < lair.y + 0.25 && x0 < lair.x1 + 0.03 && x0 + w > lair.x0 - 0.03) continue;
     const crowded = platforms.some((p) => p.id !== 0 && Math.abs(p.y - y) < STEP * 0.9 && x0 < p.x1 + 0.14 && x0 + w > p.x0 - 0.14);
@@ -159,10 +231,17 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
       { x0, x1: x0 + w, y0: y - 0.03, y1: y + 0.02 },
       { x0: d.x - DOOR_W, x1: d.x + DOOR_W, y0: d.y, y1: d.y + DOOR_H },
     ));
-    if (crowded || hidesDoor) continue;
+    // Nothing just above a level jump on the route, where it would catch the climber.
+    const catches = path.some((leg) => {
+      const from = platforms[leg.from];
+      const to = platforms[leg.to];
+      return leg.type === 'jump' && from.y === to.y && y > to.y && y < to.y + STEP * 1.5 &&
+        x0 < Math.max(from.x1, to.x1) + 0.05 && x0 + w > Math.min(from.x0, to.x0) - 0.05;
+    });
+    if (crowded || hidesDoor || catches) continue;
     addPlatform({ x0, x1: x0 + w, y, kind: 'extra' });
     added++;
   }
 
-  return { width, height, platforms, doors, path, goal };
+  return { width, height, platforms, doors, path, goal, startX: tour ? 0.2 : width / 2 };
 }

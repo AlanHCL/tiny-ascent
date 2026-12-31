@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { generateLevel, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
 import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
-import { DEMO_PLANES, wallFrame, wallFeatures } from '../src/room.js';
+import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
+import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from '../src/strip.js';
 
 const DT = 1 / 120;
 const idle = { move: 0, jump: false, jumpPressed: false, up: false, down: false };
@@ -240,6 +241,46 @@ test('down drops off a ledge but not through the floor', () => {
   assert.equal(player.platform, 0);
   stepPlayer(player, { ...idle, down: true }, level, DT);
   assert.equal(player.grounded, true);
+});
+
+function demoRoomStrip() {
+  const frames = DEMO_ROOM.filter((p) => p.label === 'wall').map((p) => wallFrame(p, [0, 1.5, 0]));
+  return makeStrip(chainWalls(frames[0], [...frames].reverse()));
+}
+
+test('the walls of a room are joined in order, going right', () => {
+  const strip = demoRoomStrip();
+  assert.deepEqual(strip.frames.map((f) => f.normal), [[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]]);
+  assert.equal(Math.round(strip.width * 10), 120);
+  assert.deepEqual(stripFeatures(strip, DEMO_ROOM).keepouts.map((k) => k.label), ['window', 'wall art', 'door', 'window']);
+});
+
+test('moving round a corner is continuous', () => {
+  const strip = demoRoomStrip();
+  let last = locate(strip, 0, 1, 0.05).position;
+  for (let x = 0.002; x < strip.width; x += 0.002) {
+    const { position } = locate(strip, x, 1, 0.05);
+    assert.ok(Math.hypot(position[0] - last[0], position[2] - last[2]) < 0.0021, `jump at ${x}`);
+    last = position;
+  }
+});
+
+test('the route goes all round the room and can be climbed', () => {
+  const strip = demoRoomStrip();
+  const features = stripFeatures(strip, DEMO_ROOM);
+  for (let seed = 1; seed <= 100; seed++) {
+    const level = generateLevel({ width: strip.width, height: strip.height, ...features, seed, tour: true, seams: strip.seams });
+    const route = level.path.map((leg) => level.platforms[leg.to]);
+    for (let i = 0; i < 4; i++) {
+      const from = strip.starts[i];
+      assert.ok(route.some((p) => p.x0 >= from && p.x0 < from + 3), `seed ${seed}: nothing on wall ${i + 1}`);
+      assert.ok(sliceLevel(level, strip, i).platforms.length > 1);
+    }
+    assert.ok(level.goal.x > strip.starts[3], `seed ${seed}: ends at ${level.goal.x}`);
+    assert.ok(level.goal.y > 2.4 - 0.25 - 2 * STEP, `seed ${seed}: only reaches ${level.goal.y}`);
+    for (const d of level.doors) assert.ok(strip.seams.every((s) => Math.abs(d.x - s) > 0.08), `seed ${seed}: cave on a corner`);
+    assert.ok(climb(level).won, `seed ${seed}: not won`);
+  }
 });
 
 test('falling opens the paraglider and lands gently', () => {

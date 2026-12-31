@@ -103,7 +103,8 @@ function yeti(body) {
   return legs;
 }
 
-export function createAnimals(enemies) {
+/** `place(object, x, y, depth)` puts something at a strip position, facing out from its wall. */
+export function createAnimals(enemies, place) {
   const root = new THREE.Group();
   const models = enemies.map((e, i) => {
     const holder = new THREE.Group();
@@ -122,6 +123,7 @@ export function createAnimals(enemies) {
   const balls = Array.from({ length: 8 }, () => {
     const mesh = part(root, new THREE.IcosahedronGeometry(SNOWBALL_RADIUS, 1), SNOWBALL, 0, 0, 0);
     mesh.visible = false;
+    mesh.rotation.order = 'YXZ'; // turn to the wall first, then roll
     return mesh;
   });
 
@@ -132,14 +134,14 @@ export function createAnimals(enemies) {
         const b = enemies.snowballs[i];
         mesh.visible = Boolean(b);
         if (!b) return;
-        mesh.position.set(b.x, b.y, PLATFORM_DEPTH * 0.55);
+        place(mesh, b.x, b.y, PLATFORM_DEPTH * 0.55);
         mesh.rotation.z = -b.x / SNOWBALL_RADIUS; // roll without slipping
       });
       for (const m of models) {
         const { e, holder, body } = m;
         holder.visible = !e.dead;
         if (e.dead) continue;
-        holder.position.set(e.x, e.y, PLATFORM_DEPTH * 0.55);
+        place(holder, e.x, e.y, PLATFORM_DEPTH * 0.55);
         const speed = Math.abs(e.x - m.lastX) / Math.max(dt, 1e-3);
         m.lastX = e.x;
         m.phase += dt * Math.min(20, speed * 110);

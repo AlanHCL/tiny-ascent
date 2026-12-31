@@ -14,7 +14,7 @@ const COYOTE = 0.1;
 
 export function createPlayer(level) {
   return {
-    x: level.width / 2, y: 0, vx: 0, vy: 0,
+    x: level.startX ?? level.width / 2, y: 0, vx: 0, vy: 0,
     grounded: true, platform: 0, facing: 1, running: false,
     takeoffY: 0, airTime: 0, gliding: false, jumping: false,
     door: null, won: false, upWasHeld: false, downWasHeld: false,

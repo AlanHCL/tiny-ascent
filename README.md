@@ -2,7 +2,7 @@
 
 A mixed reality climbing game for Meta Quest 3, built with WebXR and Three.js.
 A 15 cm mountaineer with an ice axe works up icy ledges on one of your real walls: run and jump between platforms,
-take doorways to matching doorways, and paraglide down when you fall.
+take caves that come out somewhere else, and paraglide down when you fall.
 
 This is a first prototype. It has been tested with an emulator, not yet on a headset.
 
@@ -63,6 +63,14 @@ a door), down to drop off a ledge, and the corners to jump sideways. The axe,
 run and restart buttons are at the bottom right. The Quest does not pass
 controller buttons or sticks to an ordinary web page.
 
+## All round the room
+
+By default the climb stays on one wall. Turn on **all round** to make the route
+travel right round the room: press **B** on the "Choose a wall" screen (the
+highlighted walls are the ones it will use), or the **Walls** button on the web
+page, or add `?walls=all` to the address. It starts on the wall you choose and
+goes to the right, so it needs a scan where the walls meet at the corners.
+
 ## Animals
 
 A Yeti stands on a ledge near the highest doorway and throws snowballs, which
@@ -85,7 +93,6 @@ you back, and off the ledge if you are near the edge. Restarting brings them bac
 
 ## Not done yet
 
-- One wall at a time: doors do not link different walls.
 - Real objects do not hide the climber, and the glider does not collide with the room mesh.
 - Music only: there are no sound effects.
 - The level is not anchored: recentring the headset asks you to pick the wall again.

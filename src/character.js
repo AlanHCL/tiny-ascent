@@ -155,9 +155,11 @@ export function createCharacter() {
     root,
     update(state, dt, time) {
       // Move in profile, turned slightly towards the viewer. Face the room when idle or gliding.
-      const moving = state.grounded && Math.abs(state.vx) > 0.01;
+      const inCave = state.door ? 1 - Math.abs(state.door.t / DOOR_TIME - 0.5) * 2 : 0; // 0 outside, 1 deep inside
+      const goingIn = state.door && state.door.t < DOOR_TIME / 2;
+      const moving = Boolean(state.door) || (state.grounded && Math.abs(state.vx) > 0.01);
       const sprint = moving && state.running;
-      const yaw = state.gliding ? state.vx * 1.2 : moving || !state.grounded || state.attack ? state.facing * 1.25 : 0;
+      const yaw = state.door ? (goingIn ? Math.PI : 0) : state.gliding ? state.vx * 1.2 : moving || !state.grounded || state.attack ? state.facing * 1.25 : 0;
       body.rotation.y += (yaw - body.rotation.y) * Math.min(1, dt * 14);
 
       phase += dt * (sprint ? 25 : moving ? 18 : 0);
@@ -200,12 +202,11 @@ export function createCharacter() {
       heldAxe.visible = !state.gliding;
       stowedAxe.visible = state.gliding;
 
-      // Stepping into and out of a doorway.
-      const t = state.door ? 1 - Math.abs(state.door.t / DOOR_TIME - 0.5) * 2 : 0;
-      root.scale.setScalar(1 - 0.85 * t);
+      // Shrinking a little as he goes gives a sense of walking away into the cave.
+      root.scale.setScalar(1 - 0.3 * inCave);
       // Flicker briefly after being knocked.
-      body.visible = state.safe <= 0 || Math.floor(state.safe * 12) % 2 === 0;
-      return t;
+      body.visible = inCave < 0.85 && (state.door || state.safe <= 0 || Math.floor(state.safe * 12) % 2 === 0);
+      return inCave;
     },
   };
 }

@@ -45,7 +45,7 @@ export function createEnemies(level, seed = 1) {
     const j = Math.floor(rng() * (i + 1));
     [hosts[i], hosts[j]] = [hosts[j], hosts[i]];
   }
-  const wanted = Math.round(level.platforms.length / 6) + enemies.length;
+  const wanted = Math.min(11, Math.round(level.platforms.length / 6)) + enemies.length;
   for (const p of hosts) {
     if (enemies.length >= wanted) break;
     // Try a bear first where there is room for one, otherwise a wolf.

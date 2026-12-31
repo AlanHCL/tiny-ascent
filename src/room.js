@@ -13,7 +13,7 @@ const range = (values) => [Math.min(...values), Math.max(...values)];
 const isVertical = (plane) => Math.abs(plane.normal[1]) < 0.3;
 
 /** Frame of a wall as seen by someone standing at `viewer`, or null if it is too small. */
-export function wallFrame(plane, viewer) {
+export function wallFrame(plane, viewer, minWidth = MIN_WALL_WIDTH) {
   if (!isVertical(plane)) return null;
   let [nx, , nz] = plane.normal;
   const len = Math.hypot(nx, nz);
@@ -29,7 +29,7 @@ export function wallFrame(plane, viewer) {
   const [left, rightEnd] = range(plane.points.map((p) => dot(sub(p, centre), right)));
   const width = rightEnd - left;
   const height = Math.max(...plane.points.map((p) => p[1]));
-  if (width < MIN_WALL_WIDTH || height < MIN_WALL_HEIGHT) return null;
+  if (width < minWidth || height < MIN_WALL_HEIGHT) return null;
   const origin = [centre[0] + right[0] * left, 0, centre[2] + right[2] * left];
   return { origin, right, normal, width, height };
 }
@@ -91,4 +91,17 @@ export const DEMO_PLANES = [
   vertical('window', 0.25, 1.05, 1.0, 1.7),
   vertical('wall art', -1.0, -0.6, 1.35, 1.75),
   flat('table', -1.35, -0.65, 0.55, -1.5, -1.05),
+];
+
+// The other three sides of the pretend room, going round to the right from the first wall.
+const side = (label, [ax, az], [bx, bz], y0, y1, normal) => ({
+  label, normal, points: [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]],
+});
+export const DEMO_ROOM = [
+  ...DEMO_PLANES,
+  side('wall', [1.5, -1.5], [1.5, 1.5], 0, 2.4, [-1, 0, 0]),
+  side('wall', [1.5, 1.5], [-1.5, 1.5], 0, 2.4, [0, 0, -1]),
+  side('wall', [-1.5, 1.5], [-1.5, -1.5], 0, 2.4, [1, 0, 0]),
+  side('door', [1.5, 0.1], [1.5, 0.9], 0, 1.9, [-1, 0, 0]),
+  side('window', [0.6, 1.5], [-0.6, 1.5], 0.9, 1.7, [0, 0, -1]),
 ];

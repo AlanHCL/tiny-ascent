@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { generateLevel } from './level.js';
 import { createPlayer, stepPlayer } from './physics.js';
-import { DEMO_PLANES, wallFrame, wallFeatures, rayWall } from './room.js';
+import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
+import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
@@ -10,7 +11,7 @@ import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '8'; // shown on screen; raise it with each release
+const VERSION = '9'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -55,74 +56,99 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
 scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x4a4f63, 1.9));
 
-const wallGroup = new THREE.Group(); // wall space
-wallGroup.matrixAutoUpdate = false;
-scene.add(wallGroup);
+const stage = new THREE.Group(); // everything that belongs to the game
+scene.add(stage);
+const wallGroups = new THREE.Group(); // one per wall, each in that wall's own coordinates
+stage.add(wallGroups);
 const character = createCharacter();
-wallGroup.add(character.root);
+stage.add(character.root);
 const sign = createSign();
-wallGroup.add(sign);
+stage.add(sign);
 
-// The sun moves with the wall, so ledges and the climber cast soft shadows onto it.
+// The sun follows the climber from wall to wall, casting soft shadows onto the one he is on.
 const sun = new THREE.DirectionalLight(0xfff3e0, 1.9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.radius = 3;
 sun.shadow.bias = -0.0004;
-wallGroup.add(sun, sun.target);
-const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
-shadowCatcher.receiveShadow = true;
-wallGroup.add(shadowCatcher);
+stage.add(sun, sun.target);
+const shadowMaterial = new THREE.ShadowMaterial({ opacity: 0.28 });
+let litWall = -1;
 
-function lightWall({ width, height }) {
-  sun.target.position.set(width / 2, height / 2, 0);
-  sun.position.set(width / 2 - 0.5, height / 2 + 1.3, 1.5);
+function lightWall(index) {
+  if (index === litWall) return;
+  litWall = index;
+  const { origin, right, normal, width, height } = strip.frames[index];
+  const at = (x, y, z) => new THREE.Vector3(...origin)
+    .addScaledVector(new THREE.Vector3(...right), x)
+    .addScaledVector(new THREE.Vector3(...normal), z)
+    .setY(y);
+  sun.target.position.copy(at(width / 2, height / 2, 0));
+  sun.position.copy(at(width / 2 - 0.5, height / 2 + 1.3, 1.5));
   const reach = Math.hypot(width, height) / 2 + 0.2;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: 5 });
   sun.shadow.camera.updateProjectionMatrix();
-  shadowCatcher.scale.set(width, height, 1);
-  shadowCatcher.position.set(width / 2, height / 2, 0.0015);
+}
+
+/** Puts an object at a position on the strip, facing out from whichever wall that is. */
+function place(object, x, y, depth) {
+  const spot = locate(strip, x, y, depth);
+  object.position.set(...spot.position);
+  object.rotation.y = spot.yaw;
+  return spot.wall;
 }
 
 let mode = 'preview'; // 'preview' | 'picking' | 'playing'
-let frame = null;
+let strip = null;
 let features = null;
+let allAround = params.get('walls') === 'all';
+let chosen = null; // the wall picked, its neighbours and the scan, so the option can be changed
 let level = null;
 let player = null;
-let levelMesh = null;
+let levelMeshes = [];
 let enemies = [];
 let animals = null;
 let best = 0;
 
-function placeWall(newFrame, planes) {
-  frame = newFrame;
-  features = wallFeatures(frame, planes);
-  wallGroup.matrix.makeBasis(
-    new THREE.Vector3(...frame.right), new THREE.Vector3(0, 1, 0), new THREE.Vector3(...frame.normal),
-  ).setPosition(...frame.origin);
-  wallGroup.matrixWorldNeedsUpdate = true;
-  lightWall(frame);
+function placeWall(first, others, planes) {
+  chosen = { first, others, planes };
+  strip = makeStrip(allAround ? chainWalls(first, others) : [first]);
+  features = stripFeatures(strip, planes);
   newLevel();
 }
 
 function newLevel() {
-  if (levelMesh) {
-    wallGroup.remove(levelMesh);
-    levelMesh.traverse((o) => o.geometry?.dispose());
-  }
-  level = generateLevel({ width: frame.width, height: frame.height, ...features, seed });
-  levelMesh = buildLevel(level);
-  wallGroup.add(levelMesh);
-  sign.position.set(Math.min(frame.width - 0.32, Math.max(0.32, frame.width / 2)), frame.height + 0.12, 0.02);
+  for (const group of wallGroups.children) group.traverse((o) => o.geometry?.dispose());
+  wallGroups.clear();
+  level = generateLevel({
+    width: strip.width, height: strip.height, ...features, seed, tour: strip.frames.length > 1, seams: strip.seams,
+  });
+  levelMeshes = strip.frames.map((f, i) => {
+    const group = new THREE.Group();
+    group.matrixAutoUpdate = false;
+    group.matrix.makeBasis(
+      new THREE.Vector3(...f.right), new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.normal),
+    ).setPosition(...f.origin);
+    const mesh = buildLevel(sliceLevel(level, strip, i));
+    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(f.width, f.height), shadowMaterial);
+    catcher.position.set(f.width / 2, f.height / 2, 0.0015);
+    catcher.receiveShadow = true;
+    group.add(mesh, catcher);
+    wallGroups.add(group);
+    return mesh;
+  });
+  litWall = -1;
+  const first = strip.frames[0].width;
+  place(sign, Math.min(first - 0.32, Math.max(0.32, first / 2)), strip.height + 0.12, 0.02);
   restart();
 }
 
 function restart() {
   player = createPlayer(level);
   enemies = createEnemies(level, seed);
-  if (animals) wallGroup.remove(animals.root);
-  animals = createAnimals(enemies);
-  wallGroup.add(animals.root);
+  if (animals) stage.remove(animals.root);
+  animals = createAnimals(enemies, place);
+  stage.add(animals.root);
   best = 0;
 }
 
@@ -144,19 +170,51 @@ const demoRoom = new THREE.Group();
 }
 scene.add(demoRoom);
 
+// The other sides of the pretend room. One-sided, so they never block the view.
+const demoSides = new THREE.Group();
+for (const plane of DEMO_ROOM.slice(DEMO_PLANES.length)) {
+  const f = wallFrame(plane, [0, 1.5, 0], 0.2);
+  const colour = { door: 0x8a6a4f, window: 0x9fd3f0 }[plane.label] ?? 0xcfc8bb;
+  const height = plane.points[2][1] - plane.points[0][1];
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(f.width, height), new THREE.MeshStandardMaterial({ color: colour, roughness: 1 }));
+  panel.position.set(...[0, 1, 2].map((i) => f.origin[i] + f.right[i] * f.width / 2 + f.normal[i] * (plane.label === 'wall' ? -0.02 : -0.014)));
+  panel.position.y = plane.points[0][1] + height / 2;
+  panel.rotation.y = Math.atan2(f.normal[0], f.normal[2]);
+  demoSides.add(panel);
+}
+scene.add(demoSides);
+
 let follow = params.has('follow');
 addEventListener('keydown', (e) => { if (e.code === 'KeyC') follow = !follow; });
 
 const focus = new THREE.Vector3(0, 1.22, -1.5);
+const eye = new THREE.Vector3(0, 1.22, 1);
 const target = new THREE.Vector3();
+const wanted = new THREE.Vector3();
 function updatePreviewCamera(dt) {
-  if (follow) target.set(player.x, player.y + 0.1, PLATFORM_DEPTH / 2).applyMatrix4(wallGroup.matrix);
-  else target.set(0, 1.22, -1.5);
+  const around = strip.frames.length > 1;
+  if (follow || around) {
+    // Look at the climber from in front of whichever wall he is on.
+    let x = player.x;
+    if (!follow) {
+      // Stay clear of the side walls, or they get between the camera and the climber.
+      const i = locate(strip, x, 0, 0).wall;
+      const margin = Math.min(0.9, strip.frames[i].width / 2);
+      x = strip.starts[i] + Math.max(margin, Math.min(strip.frames[i].width - margin, x - strip.starts[i]));
+    }
+    const spot = locate(strip, x, player.y + 0.1, PLATFORM_DEPTH / 2);
+    const normal = strip.frames[spot.wall].normal;
+    target.set(...spot.position);
+    wanted.set(...spot.position).addScaledVector(new THREE.Vector3(...normal), follow ? 1.1 : 2.3);
+  } else {
+    // Far enough back to fit the whole wall whatever the window shape.
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    target.set(0, 1.22, -1.5);
+    wanted.set(0, 1.22, -1.5 + Math.max(1.52 / half, 2.15 / (half * camera.aspect)));
+  }
   focus.lerp(target, Math.min(1, dt * 4));
-  // Far enough back to fit the whole wall whatever the window shape.
-  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const fit = Math.max(1.52 / half, 2.15 / (half * camera.aspect));
-  camera.position.set(focus.x, focus.y, focus.z + (follow ? 1.1 : fit));
+  eye.lerp(wanted, Math.min(1, dt * 4));
+  camera.position.copy(eye);
   camera.lookAt(focus);
 }
 
@@ -215,7 +273,7 @@ function startPicking() {
   mode = 'picking';
   scanNote = '';
   pickStarted = performance.now();
-  wallGroup.visible = false;
+  stage.visible = false;
   picker.visible = true;
   pointer.visible = true;
   prompt.visible = true;
@@ -260,10 +318,11 @@ function updatePicking(xrFrame, input) {
   const head = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
   const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
   const planes = readPlanes(xrFrame);
-  const walls = planes
-    .filter((p) => p.label === 'wall')
-    .map((p) => wallFrame(p, head.toArray()))
-    .filter(Boolean);
+  const surfaces = planes.filter((p) => p.label === 'wall');
+  const walls = surfaces.map((p) => wallFrame(p, head.toArray())).filter(Boolean);
+  // Narrower stretches cannot be chosen, but a route round the room can cross them.
+  const joinable = walls.concat(surfaces.filter((p) => !wallFrame(p, head.toArray()))
+    .map((p) => wallFrame(p, head.toArray(), 0.25)).filter(Boolean));
   const waited = performance.now() - pickStarted;
 
   // With no scan yet, ask the headset to run Space Setup (allowed once per session).
@@ -284,30 +343,34 @@ function updatePicking(xrFrame, input) {
 
   for (const line of picker.children) line.geometry.dispose();
   picker.clear();
-  for (const w of walls) {
+  const route = aimed && allAround ? chainWalls(aimed.wall, joinable) : aimed ? [aimed.wall] : [];
+  for (const w of allAround ? joinable : walls) {
     const at = (x, y) => new THREE.Vector3(...w.origin)
       .addScaledVector(new THREE.Vector3(...w.right), x)
       .addScaledVector(new THREE.Vector3(...w.normal), 0.01)
       .setY(y);
     const points = [at(0, 0.01), at(w.width, 0.01), at(w.width, w.height), at(0, w.height)];
     picker.add(new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(points), aimed?.wall === w ? outlineAimed : outlineWall,
+      new THREE.BufferGeometry().setFromPoints(points), route.includes(w) ? outlineAimed : outlineWall,
     ));
   }
 
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.15;
+  if (input.restartPressed || input.repickPressed) allAround = !allAround;
+
   const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
     : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
       : 'Looking for your walls...';
   const seen = planes.filter((p) => p.label === 'wall').length;
-  prompt.setText(`${message}\n${scanNote || 'A: scan the room again'}\nHeadset reports ${seen} walls, ${planes.length - seen} other surfaces (v${VERSION})`);
+  const extent = allAround ? `all round the room (${route.length || walls.length} walls)` : 'one wall';
+  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan the room again'}\n${seen} walls, ${planes.length - seen} other surfaces (v${VERSION})`);
 
   if (input.selectPressed && aimed) {
-    placeWall(aimed.wall, planes);
+    placeWall(aimed.wall, joinable, planes);
     mode = 'playing';
-    wallGroup.visible = true;
+    stage.visible = true;
     picker.visible = false;
     pointer.visible = false;
     prompt.visible = false;
@@ -327,14 +390,13 @@ async function enterAR() {
     $('status').textContent = `Could not start AR: ${e.message}`;
     return;
   }
-  demoRoom.visible = false;
+  demoRoom.visible = demoSides.visible = false;
   captureAsked = false;
   startPicking();
   session.addEventListener('end', () => {
     session = null;
     mode = 'preview';
-    demoRoom.visible = true;
-    wallGroup.visible = true;
+    stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
     placeDemoWall();
   });
@@ -343,8 +405,20 @@ async function enterAR() {
 }
 
 function placeDemoWall() {
-  placeWall(wallFrame(DEMO_PLANES[0], [0, 1.5, 0]), DEMO_PLANES);
+  demoRoom.visible = true;
+  demoSides.visible = allAround;
+  const planes = allAround ? DEMO_ROOM : DEMO_PLANES;
+  const frames = planes.filter((p) => p.label === 'wall').map((p) => wallFrame(p, [0, 1.5, 0]));
+  placeWall(frames[0], frames, planes);
 }
+
+const showWalls = () => { $('walls').textContent = `Walls: ${allAround ? 'all round' : 'one'}`; };
+showWalls();
+$('walls').addEventListener('click', () => {
+  allAround = !allAround;
+  showWalls();
+  if (!session) placeDemoWall();
+});
 
 navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
   if (!ok) return;
@@ -390,17 +464,18 @@ renderer.setAnimationLoop((now, xrFrame) => {
       accumulator -= FIXED;
     }
 
-    levelMesh.wave(now / 1000);
+    for (const mesh of levelMeshes) mesh.wave(now / 1000);
     animals.update(dt, now / 1000);
     const inDoor = character.update(player, dt, now / 1000);
-    character.root.position.set(player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.45 * inDoor));
+    lightWall(place(character.root, player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.47 * inDoor)));
 
     best = Math.max(best, player.grounded ? player.y : 0);
     const controls = session ? 'Stick: move, up: door  A: jump\nGrip: run  Trigger: axe  B: restart  Y: walls'
       : 'Arrows: move, up: door, down: drop  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
-      : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm\n${controls}`);
+      : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
+        ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}\n${controls}`);
   }
 
   if (!renderer.xr.isPresenting) updatePreviewCamera(dt);
@@ -408,4 +483,4 @@ renderer.setAnimationLoop((now, xrFrame) => {
 });
 
 // Read-only hook for automated tests.
-window.tinyAscent = { get state() { return { mode, level, player, frame, features, enemies }; } };
+window.tinyAscent = { get state() { return { mode, level, player, strip, frame: strip.frames[0], features, enemies }; } };
