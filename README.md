@@ -1,7 +1,7 @@
 # Tiny Ascent
 
 A mixed reality climbing game for Meta Quest 3, built with WebXR and Three.js.
-A 15 cm climber works up one of your real walls: run and jump between platforms,
+A 15 cm mountaineer with an ice axe works up icy ledges on one of your real walls: run and jump between platforms,
 take doorways to matching doorways, and paraglide down when you fall.
 
 This is a first prototype. It has been tested with an emulator, not yet on a headset.
@@ -46,6 +46,7 @@ and other surfaces the headset is reporting.
 | Restart | B | R | Start |
 | Change wall or rescan | Y (then A to scan) | | |
 | New level | | N | Y |
+| Music on or off | Press a thumbstick in | M | |
 
 Gamepads are read in the desktop preview. In the headset, use the Quest controllers.
 Press C on desktop to make the camera follow the climber.
@@ -65,5 +66,5 @@ Add `?seed=7` to the address for a different level.
 
 - One wall at a time: doors do not link different walls.
 - Real objects do not hide the climber, and the glider does not collide with the room mesh.
-- No sound.
+- Music only: there are no sound effects.
 - The level is not anchored: recentring the headset asks you to pick the wall again.

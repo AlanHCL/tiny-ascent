@@ -8,7 +8,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-const last = { jump: false, restart: false, repick: false, newLevel: false, select: false };
+const last = { jump: false, restart: false, repick: false, newLevel: false, select: false, music: false };
 
 export function readInput(session) {
   const held = {
@@ -19,6 +19,7 @@ export function readInput(session) {
     repick: false,
     newLevel: keys.has('KeyN'),
     select: false,
+    music: false, // the M key is handled in main.js
   };
   if (keys.has('ArrowLeft') || keys.has('KeyA')) held.move -= 1;
   if (keys.has('ArrowRight') || keys.has('KeyD')) held.move += 1;
@@ -37,6 +38,7 @@ export function readInput(session) {
       addStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
       held.jump ||= pressed(pad, 4);
       held.select ||= pressed(pad, 0);
+      held.music ||= pressed(pad, 3);
       if (source.handedness === 'left') held.repick ||= pressed(pad, 5);
       else held.restart ||= pressed(pad, 5);
     }

@@ -5,9 +5,10 @@ import { DEMO_PLANES, wallFrame, wallFeatures, rayWall } from './room.js';
 import { createCharacter } from './character.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
+import { createMusic } from './music.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '3'; // shown on screen; raise it with each release
+const VERSION = '4'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -30,6 +31,15 @@ $('refresh').addEventListener('click', async () => {
 });
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
+
+const music = createMusic();
+const showMusic = () => { $('music').textContent = `Music: ${music.on ? 'on' : 'off'}`; };
+addEventListener('pointerdown', () => music.start());
+addEventListener('keydown', (e) => {
+  music.start();
+  if (e.code === 'KeyM') { music.toggle(); showMusic(); }
+});
+$('music').addEventListener('click', () => { music.toggle(); showMusic(); });
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -276,6 +286,7 @@ function updatePicking(xrFrame, input) {
 }
 
 async function enterAR() {
+  music.start(); // while we still have the click that allows sound
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
@@ -325,6 +336,8 @@ renderer.setAnimationLoop((now, xrFrame) => {
   const dt = previous === null ? FIXED : Math.min(0.05, (now - previous) / 1000);
   previous = now;
   const input = readInput(renderer.xr.isPresenting ? session : null);
+  if (input.musicPressed) { music.toggle(); showMusic(); }
+  music.update();
 
   if (mode === 'picking') {
     if (xrFrame) updatePicking(xrFrame, input);
@@ -348,8 +361,8 @@ renderer.setAnimationLoop((now, xrFrame) => {
     character.root.position.set(player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.45 * inDoor));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move, up: door   A: jump\nB: restart   Y: change wall or rescan'
-      : 'Arrows: move, up: door   Space: jump\nR: restart   N: new level   C: camera';
+    const controls = session ? 'Stick: move, up: door   A: jump\nB: restart   Y: walls   Stick click: music'
+      : 'Arrows: move, up: door   Space: jump\nR: restart  N: new level  C: camera  M: music';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm\n${controls}`);
