@@ -99,6 +99,16 @@ test('platforms stay off windows and pictures', () => {
   }
 });
 
+test('holding run is faster than walking', () => {
+  const level = { width: 5, goal: { platform: 0, x: 4.9, y: 0 }, doors: [], platforms: [{ id: 0, x0: 0, x1: 5, y: 0 }] };
+  const distance = (runHeld) => {
+    const player = { ...createPlayer(level), x: 1 };
+    for (let t = 0; t < 1; t += DT) stepPlayer(player, { ...idle, move: 1, run: runHeld }, level, DT);
+    return player.x - 1;
+  };
+  assert.ok(distance(true) > distance(false) * 1.5);
+});
+
 test('falling opens the paraglider and lands gently', () => {
   const level = {
     width: 2, goal: { platform: 1, x: 0.2, y: 1 }, doors: [],

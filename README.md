@@ -40,7 +40,8 @@ and other surfaces the headset is reporting.
 
 | Action | Quest controllers | Keyboard | Gamepad |
 |---|---|---|---|
-| Run / steer the glider | Thumbstick | Arrows or A, D | Left stick or D-pad |
+| Walk / steer the glider | Thumbstick | Arrows or A, D | Left stick or D-pad |
+| Run (hold) | Trigger or grip | Shift | X or right trigger |
 | Jump (hold for higher) | A or X | Space | A |
 | Enter a door | Thumbstick up | Up or W | Stick up |
 | Restart | B | R | Start |

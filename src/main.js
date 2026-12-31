@@ -8,7 +8,7 @@ import { readInput } from './input.js';
 import { createMusic } from './music.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '4'; // shown on screen; raise it with each release
+const VERSION = '5'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -45,14 +45,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 2.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(1, 3, 2);
-scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x4a4f63, 1.9));
 
 const wallGroup = new THREE.Group(); // wall space
 wallGroup.matrixAutoUpdate = false;
@@ -61,6 +60,27 @@ const character = createCharacter();
 wallGroup.add(character.root);
 const sign = createSign();
 wallGroup.add(sign);
+
+// The sun moves with the wall, so ledges and the climber cast soft shadows onto it.
+const sun = new THREE.DirectionalLight(0xfff3e0, 1.9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 3;
+sun.shadow.bias = -0.0004;
+wallGroup.add(sun, sun.target);
+const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
+shadowCatcher.receiveShadow = true;
+wallGroup.add(shadowCatcher);
+
+function lightWall({ width, height }) {
+  sun.target.position.set(width / 2, height / 2, 0);
+  sun.position.set(width / 2 - 0.5, height / 2 + 1.3, 1.5);
+  const reach = Math.hypot(width, height) / 2 + 0.2;
+  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: 5 });
+  sun.shadow.camera.updateProjectionMatrix();
+  shadowCatcher.scale.set(width, height, 1);
+  shadowCatcher.position.set(width / 2, height / 2, 0.0015);
+}
 
 let mode = 'preview'; // 'preview' | 'picking' | 'playing'
 let frame = null;
@@ -77,6 +97,7 @@ function placeWall(newFrame, planes) {
     new THREE.Vector3(...frame.right), new THREE.Vector3(0, 1, 0), new THREE.Vector3(...frame.normal),
   ).setPosition(...frame.origin);
   wallGroup.matrixWorldNeedsUpdate = true;
+  lightWall(frame);
   newLevel();
 }
 
@@ -357,12 +378,13 @@ renderer.setAnimationLoop((now, xrFrame) => {
       accumulator -= FIXED;
     }
 
+    levelMesh.wave(now / 1000);
     const inDoor = character.update(player, dt, now / 1000);
     character.root.position.set(player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.45 * inDoor));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move, up: door   A: jump\nB: restart   Y: walls   Stick click: music'
-      : 'Arrows: move, up: door   Space: jump\nR: restart  N: new level  C: camera  M: music';
+    const controls = session ? 'Stick: move, up: door  A: jump  Grip: run\nB: restart   Y: walls   Stick click: music'
+      : 'Arrows: move, up: door  Space: jump  Shift: run\nR: restart  N: new level  C: camera  M: music';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm\n${controls}`);

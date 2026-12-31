@@ -13,6 +13,7 @@ const last = { jump: false, restart: false, repick: false, newLevel: false, sele
 export function readInput(session) {
   const held = {
     move: 0,
+    run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
     up: keys.has('ArrowUp') || keys.has('KeyW'),
     jump: keys.has('Space'),
     restart: keys.has('KeyR'),
@@ -31,7 +32,7 @@ export function readInput(session) {
   const pressed = (pad, i) => Boolean(pad.buttons[i]?.pressed);
 
   if (session) {
-    // xr-standard layout: 0 trigger, 3 stick click, 4 A/X, 5 B/Y, axes 2 and 3 are the stick.
+    // xr-standard layout: 0 trigger, 1 grip, 3 stick click, 4 A/X, 5 B/Y, axes 2 and 3 are the stick.
     for (const source of session.inputSources) {
       const pad = source.gamepad;
       if (!pad) continue;
@@ -39,6 +40,7 @@ export function readInput(session) {
       held.jump ||= pressed(pad, 4);
       held.select ||= pressed(pad, 0);
       held.music ||= pressed(pad, 3);
+      held.run ||= pressed(pad, 0) || pressed(pad, 1); // trigger or grip
       if (source.handedness === 'left') held.repick ||= pressed(pad, 5);
       else held.restart ||= pressed(pad, 5);
     }
@@ -51,6 +53,7 @@ export function readInput(session) {
       held.up ||= pressed(pad, 12);
       held.jump ||= pressed(pad, 0);
       held.restart ||= pressed(pad, 9);
+      held.run ||= pressed(pad, 2) || pressed(pad, 7);
       held.newLevel ||= pressed(pad, 3);
     }
   }

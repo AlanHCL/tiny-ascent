@@ -1,7 +1,8 @@
 // Character movement in wall space. No rendering here, so it can be tested in Node.
 
 export const GRAVITY = 2.5;
-export const RUN_SPEED = 0.35;
+export const WALK_SPEED = 0.45;
+export const RUN_SPEED = 0.75;
 export const JUMP_SPEED = 1.05; // about 22 cm of jump height
 export const GLIDE_FALL = 0.22;
 export const GLIDE_AFTER = 0.12; // drop below the take-off point before the canopy opens
@@ -12,7 +13,7 @@ const COYOTE = 0.1;
 export function createPlayer(level) {
   return {
     x: level.width / 2, y: 0, vx: 0, vy: 0,
-    grounded: true, platform: 0, facing: 1,
+    grounded: true, platform: 0, facing: 1, running: false,
     takeoffY: 0, airTime: 0, gliding: false, jumping: false,
     door: null, won: false, upWasHeld: false,
   };
@@ -20,7 +21,7 @@ export function createPlayer(level) {
 
 const standsOn = (p, x) => x >= p.x0 - HALF_FOOT && x <= p.x1 + HALF_FOOT;
 
-/** input: { move: -1..1, jump: boolean (held), jumpPressed: boolean, up: boolean } */
+/** input: { move: -1..1, run: boolean, jump: boolean (held), jumpPressed: boolean, up: boolean } */
 export function stepPlayer(s, input, level, dt) {
   const upPressed = input.up && !s.upWasHeld;
   s.upWasHeld = input.up;
@@ -41,7 +42,8 @@ export function stepPlayer(s, input, level, dt) {
 
   const move = Math.max(-1, Math.min(1, input.move));
   if (Math.abs(move) > 0.1) s.facing = Math.sign(move);
-  s.vx = Math.abs(move) > 0.1 ? move * RUN_SPEED : 0;
+  s.running = Boolean(input.run) && Math.abs(move) > 0.1;
+  s.vx = Math.abs(move) > 0.1 ? move * (s.running ? RUN_SPEED : WALK_SPEED) : 0;
 
   if (s.grounded && upPressed) {
     const door = level.doors.find((d) => d.platform === s.platform && Math.abs(d.x - s.x) < 0.05);
