@@ -31,6 +31,11 @@ again (press **Y** during play to get back to that screen). The headset allows
 this once each time you start AR. If it is still wrong, clear and redo the scan
 in Settings, Physical Space.
 
+**Clear cache and reload**, on the page before you start AR, downloads the game
+again. It does not touch your room scan: the game saves none, and only the headset
+can delete it (in its Space Setup settings). The wall screen shows how many walls
+and other surfaces the headset is reporting.
+
 ## Controls
 
 | Action | Quest controllers | Keyboard | Gamepad |

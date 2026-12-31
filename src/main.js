@@ -7,6 +7,27 @@ import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
 
 const $ = (id) => document.getElementById(id);
+const VERSION = '3'; // shown on screen; raise it with each release
+$('version').textContent = `Version ${VERSION}`;
+
+// Fetches every file again, past the browser's cache, then reloads the page.
+$('refresh').addEventListener('click', async () => {
+  $('refresh').disabled = true;
+  $('status').textContent = 'Downloading the latest version...';
+  const loaded = performance.getEntriesByType('resource')
+    .map((entry) => entry.name)
+    .filter((url) => url.startsWith(location.origin));
+  try {
+    await Promise.all([location.href, ...loaded].map(async (url) => {
+      const response = await fetch(url, { cache: 'reload' });
+      if (!response.ok) throw new Error(`${response.status} for ${url}`);
+    }));
+    location.reload();
+  } catch (e) {
+    $('status').textContent = `Could not reload: ${e.message}`;
+    $('refresh').disabled = false;
+  }
+});
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || 1;
 
@@ -241,7 +262,8 @@ function updatePicking(xrFrame, input) {
   const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
     : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
       : 'Looking for your walls...';
-  prompt.setText(`${message}\n${scanNote || 'A: scan the room again'}`);
+  const seen = planes.filter((p) => p.label === 'wall').length;
+  prompt.setText(`${message}\n${scanNote || 'A: scan the room again'}\nHeadset reports ${seen} walls, ${planes.length - seen} other surfaces (v${VERSION})`);
 
   if (input.selectPressed && aimed) {
     placeWall(aimed.wall, planes);
