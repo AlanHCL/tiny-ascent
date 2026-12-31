@@ -91,10 +91,11 @@ the floor and pull the trigger, or press **A** for the middle of the room.
 
 ## Marking your walls
 
-Hold a controller against one end of a wall and squeeze **grip**, then do the same
-at the other end. Press **A** to play. For more walls, keep going corner by corner
-before pressing A; marking the first corner again closes the room. **B** undoes,
-and the stick sets the wall height. Marks last until you leave AR.
+Point a controller at the floor where one end of a wall starts (its bottom corner)
+and squeeze **grip**, then do the same at the other end. Press **A** to play. For
+more walls, keep going corner by corner before pressing A; marking the first corner
+again closes the room. **B** undoes, and the stick sets the wall height. Marks last
+until you leave AR.
 
 ## The summit
 

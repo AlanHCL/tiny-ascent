@@ -20,7 +20,7 @@ import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '24'; // shown on screen; raise it with each release
+const VERSION = '25'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -345,6 +345,12 @@ for (const c of [controller, controller2]) {
   scene.add(c);
 }
 controller.add(pointer);
+const beams = [controller, controller2].map((c) => {
+  const beam = pointer.clone();
+  beam.visible = false;
+  c.add(beam);
+  return beam;
+});
 
 let session = null;
 const menu = createMenu();
@@ -357,7 +363,7 @@ let corners = [];
 let wallHeight = HEIGHTS.start;
 let markNote = '';
 const guides = new THREE.Group(); // the walls marked so far
-// A ring on the floor under each controller shows where a squeeze will mark.
+// Each controller has a beam, and a ring on the floor where a squeeze will mark.
 const ringShape = new THREE.RingGeometry(0.035, 0.05, 32).rotateX(-Math.PI / 2);
 const ringPaint = new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide });
 const rings = [new THREE.Mesh(ringShape, ringPaint), new THREE.Mesh(ringShape, ringPaint)];
@@ -427,6 +433,7 @@ function updatePlacing(input) {
 
 function stopMarking() {
   guides.visible = reticle.visible = rings[0].visible = rings[1].visible = false;
+  for (const beam of beams) beam.visible = false;
 }
 
 /** Builds the game on the marked walls: one wall from two corners, all round from more. */
@@ -460,10 +467,16 @@ function finishMarking(head) {
 function updateMarking(input) {
   const { head, forward } = headPose();
   const spot = (c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
-  [controller, controller2].forEach((c, i) => {
-    const at = spot(c);
-    rings[i].visible = at.lengthSq() > 0;
-    rings[i].position.set(at.x, 0.006, at.z);
+  const aims = [controller, controller2].map((c, i) => {
+    const from = spot(c);
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(c.matrixWorld);
+    // A controller that is not being tracked sits at the origin.
+    const hit = from.lengthSq() > 0 ? floorHit(from.toArray(), dir.toArray()) : null;
+    rings[i].visible = Boolean(hit);
+    if (hit) rings[i].position.set(hit[0], 0.006, hit[2]);
+    beams[i].visible = from.lengthSq() > 0;
+    beams[i].scale.z = hit ? from.distanceTo(new THREE.Vector3(...hit)) : 2;
+    return hit;
   });
 
   if (input.navUpPressed || input.navDownPressed) {
@@ -472,10 +485,10 @@ function updateMarking(input) {
     drawGuides();
   }
   let closed = false;
-  if (input.runPressed) { // the grip, on the controller held to the wall
-    const from = spot(activeController);
-    ({ corners, closed } = addCorner(corners, [from.x, 0, from.z]));
-    markNote = '';
+  if (input.runPressed) { // the grip, on the controller pointing at the corner
+    const hit = aims[activeController === controller ? 0 : 1];
+    if (hit) ({ corners, closed } = addCorner(corners, hit));
+    markNote = hit ? '' : 'Point down at the floor';
     drawGuides();
   }
   if (input.upPressed && corners.length) { // B
@@ -486,8 +499,8 @@ function updateMarking(input) {
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.25;
-  const next = corners.length === 0 ? 'Hold a controller to one end of a wall'
-    : corners.length === 1 ? 'Now the other end of the wall' : 'A: play, or mark the next corner';
+  const next = corners.length === 0 ? 'Point at the bottom corner of a wall'
+    : corners.length === 1 ? 'Now point at its other corner' : 'A: play, or mark the next corner';
   prompt.setText(`${next}\nand squeeze the grip\nB: undo   Stick: height ${wallHeight.toFixed(1)} m   Y: options\n${
     markNote || `${Math.max(0, corners.length - 1)} ${corners.length === 2 ? 'wall' : 'walls'} marked (v${VERSION})`}`);
 
