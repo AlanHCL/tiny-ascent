@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { generateLevel, generateTower } from './level.js';
 import { createPlayer, stepPlayer } from './physics.js';
-import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
+import { DEMO_PLANES, DEMO_ROOM, wallFrame } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
 import { createScenery } from './scenery.js';
@@ -13,16 +13,14 @@ import { createMusic } from './music.js';
 import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 import { packRoom, savedWalls } from './saved.js';
-import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone, isHeadset, prefersMine, preferMine } from './myroom.js';
-import { createRoomView } from './roomview.js';
+import { createRoomPanel, loadRoom, saveRoom, takeRoomFromLink, isPhone, isHeadset, prefersMine, preferMine } from './myroom.js';
 import { createMenu } from './menu.js';
-import { tidyRoom } from './tidy.js';
 import { towerStrip, towerAngle, towerRadius } from './towershape.js';
 import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '23'; // shown on screen; raise it with each release
+const VERSION = '24'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -131,7 +129,7 @@ function place(object, x, y, depth) {
   return spot.wall;
 }
 
-let mode = 'preview'; // 'preview' | 'picking' | 'marking' | 'playing'
+let mode = 'preview'; // 'preview' | 'marking' | 'placing' | 'playing'
 let strip = null;
 let features = null;
 let allAround = params.get('walls') === 'all';
@@ -158,12 +156,7 @@ function newLevel() {
   const size = { width: strip.width, height: strip.height, seed };
   level = strip.tower ? generateTower(size)
     : generateLevel({ ...size, ...features, tour: strip.frames.length > 1, seams: strip.seams });
-  // On the web page the walls are mountain faces, apart from any you have added a photo of.
-  mountain = !session && !strip.tower;
-  if (mountain) {
-    demoRoom.visible = demoSides.visible = false;
-    for (const mesh of roomView?.children ?? []) mesh.visible = mesh.userData.photo === true;
-  }
+  mountain = !session && !strip.tower; // on the web page, the walls are mountain faces
   levelMeshes = strip.tower ? buildTowerMeshes() : strip.frames.map((f, i) => {
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
@@ -176,7 +169,7 @@ function newLevel() {
     catcher.position.set(f.width / 2, f.height / 2, 0.0015);
     catcher.receiveShadow = true;
     group.add(mesh, catcher);
-    if (mountain && !(f.key && photoFor(f.key))) {
+    if (mountain) {
       catcher.visible = false; // the rock takes the shadows itself
       const joined = strip.frames.length > 1;
       group.add(buildRockFace(f.width, f.height, slice.platforms.filter((p) => p.kind === 'furniture'), PLATFORM_DEPTH,
@@ -222,35 +215,6 @@ function restart() {
 
 const scenery = createScenery(); // web view only
 scene.add(scenery);
-
-const demoRoom = new THREE.Group();
-{
-  const add = (w, h, d, color, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-    m.position.set(x, y, z);
-    demoRoom.add(m);
-  };
-  add(3, 2.4, 0.04, 0xd9d2c5, 0, 1.2, -1.52); // wall
-  add(0.8, 0.7, 0.01, 0x9fd3f0, 0.65, 1.35, -1.495); // window
-  add(0.4, 0.4, 0.01, 0xa56f8f, -0.8, 1.55, -1.495); // picture
-  add(0.7, 0.03, 0.45, 0x7a4f2b, -1.0, 0.535, -1.275); // table top
-  for (const x of [-1.31, -0.69]) add(0.04, 0.52, 0.04, 0x5e3b1f, x, 0.26, -1.09);
-}
-scene.add(demoRoom);
-
-// The other sides of the pretend room. One-sided, so they never block the view.
-const demoSides = new THREE.Group();
-for (const plane of DEMO_ROOM.slice(DEMO_PLANES.length)) {
-  const f = wallFrame(plane, [0, 1.5, 0], 0.2);
-  const colour = { door: 0x8a6a4f, window: 0x9fd3f0 }[plane.label] ?? 0xcfc8bb;
-  const height = plane.points[2][1] - plane.points[0][1];
-  const panel = new THREE.Mesh(new THREE.PlaneGeometry(f.width, height), new THREE.MeshStandardMaterial({ color: colour, roughness: 1 }));
-  panel.position.set(...[0, 1, 2].map((i) => f.origin[i] + f.right[i] * f.width / 2 + f.normal[i] * (plane.label === 'wall' ? -0.02 : -0.014)));
-  panel.position.y = plane.points[0][1] + height / 2;
-  panel.rotation.y = Math.atan2(f.normal[0], f.normal[2]);
-  demoSides.add(panel);
-}
-scene.add(demoSides);
 
 // How much of the wall the flat view shows: half the height and width to fit, in metres.
 // AR is never zoomed: there you just walk closer.
@@ -364,8 +328,6 @@ function updatePreviewCamera(dt) {
 
 // ---------- headset ----------
 
-const picker = new THREE.Group(); // wall outlines and pointer while choosing
-scene.add(picker);
 const prompt = createSign(0.7, 0.23);
 scene.add(prompt);
 prompt.visible = false;
@@ -387,43 +349,21 @@ controller.add(pointer);
 let session = null;
 const menu = createMenu();
 scene.add(menu.object);
-let pickStarted = 0;
-let captureAsked = false;
-let scanNote = '';
-
-// Opens the headset's Space Setup. Browsers allow this once per AR session.
-function scanRoom() {
-  if (!session.initiateRoomCapture) {
-    scanNote = 'Rescan in Settings, Physical Space';
-  } else if (captureAsked) {
-    scanNote = 'To scan again, quit AR and restart it';
-  } else {
-    captureAsked = true;
-    scanNote = '';
-    session.initiateRoomCapture().then(
-      () => { pickStarted = performance.now(); },
-      (e) => {
-        console.warn('Room capture failed', e);
-        scanNote = 'Scan failed: use Settings, Physical Space';
-      },
-    );
-  }
-}
-
 // ---------- marking walls by hand ----------
 
-let marked = null; // walls marked this AR session, used instead of the scan
-let roomCentre = null; // the middle of the scanned floor, if there is one
+let marked = null; // the walls marked this AR session: { first, frames, planes }
+let roomCentre = null; // the middle of the marked walls
 let corners = [];
 let wallHeight = HEIGHTS.start;
 let markNote = '';
 const guides = new THREE.Group(); // the walls marked so far
-const reticle = new THREE.Mesh(
-  new THREE.RingGeometry(0.035, 0.05, 32).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide }),
-);
-picker.parent.add(guides, reticle);
-guides.visible = reticle.visible = false;
+// A ring on the floor under each controller shows where a squeeze will mark.
+const ringShape = new THREE.RingGeometry(0.035, 0.05, 32).rotateX(-Math.PI / 2);
+const ringPaint = new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide });
+const rings = [new THREE.Mesh(ringShape, ringPaint), new THREE.Mesh(ringShape, ringPaint)];
+const reticle = new THREE.Mesh(ringShape, ringPaint); // where the tower will stand
+scene.add(guides, reticle, ...rings);
+guides.visible = reticle.visible = rings[0].visible = rings[1].visible = false;
 const guideLine = new THREE.LineBasicMaterial({ color: 0xffd23f });
 
 function drawGuides() {
@@ -447,15 +387,15 @@ function startMarking() {
   corners = [];
   markNote = '';
   drawGuides();
-  stage.visible = picker.visible = false;
-  guides.visible = pointer.visible = prompt.visible = true;
+  stage.visible = pointer.visible = false;
+  guides.visible = prompt.visible = true;
 }
 
 function startPlacing() {
   closeMenu();
   mode = 'placing';
   stopMarking();
-  stage.visible = picker.visible = false;
+  stage.visible = false;
   pointer.visible = prompt.visible = true;
 }
 
@@ -486,7 +426,7 @@ function updatePlacing(input) {
 }
 
 function stopMarking() {
-  guides.visible = reticle.visible = false;
+  guides.visible = reticle.visible = rings[0].visible = rings[1].visible = false;
 }
 
 /** Builds the game on the marked walls: one wall from two corners, all round from more. */
@@ -508,7 +448,9 @@ function finishMarking(head) {
     drawGuides();
     return;
   }
-  marked = planes;
+  marked = { first, frames, planes };
+  const ends = planes.flatMap((p) => p.points.slice(0, 2));
+  roomCentre = [0, 1, 2].map((i) => (i === 1 ? 0 : ends.reduce((sum, p) => sum + p[i], 0) / ends.length));
   allAround = frames.length > 1;
   showWalls();
   stopMarking();
@@ -517,23 +459,22 @@ function finishMarking(head) {
 
 function updateMarking(input) {
   const { head, forward } = headPose();
-  const from = new THREE.Vector3().setFromMatrixPosition(activeController.matrixWorld);
-  const dir = new THREE.Vector3(0, 0, -1).transformDirection(activeController.matrixWorld);
-  const aimed = floorHit(from.toArray(), dir.toArray());
-  pointer.scale.z = aimed ? from.distanceTo(new THREE.Vector3(...aimed)) : 2;
-  reticle.visible = Boolean(aimed);
-  if (aimed) reticle.position.set(aimed[0], 0.006, aimed[2]);
+  const spot = (c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+  [controller, controller2].forEach((c, i) => {
+    const at = spot(c);
+    rings[i].visible = at.lengthSq() > 0;
+    rings[i].position.set(at.x, 0.006, at.z);
+  });
 
   if (input.navUpPressed || input.navDownPressed) {
     const by = input.navUpPressed ? HEIGHTS.step : -HEIGHTS.step;
     wallHeight = Math.max(HEIGHTS.min, Math.min(HEIGHTS.max, wallHeight + by));
     drawGuides();
   }
-  // Trigger marks where you point; grip marks under the controller, to touch a wall behind furniture.
-  const point = input.selectPressed ? aimed : input.runPressed ? [from.x, 0, from.z] : null;
   let closed = false;
-  if (point) {
-    ({ corners, closed } = addCorner(corners, point));
+  if (input.runPressed) { // the grip, on the controller held to the wall
+    const from = spot(activeController);
+    ({ corners, closed } = addCorner(corners, [from.x, 0, from.z]));
     markNote = '';
     drawGuides();
   }
@@ -545,10 +486,10 @@ function updateMarking(input) {
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.25;
-  const next = corners.length === 0 ? 'Mark a corner: where wall meets floor'
-    : corners.length === 1 ? 'Mark the other end of the wall' : 'A: done, or mark the next corner';
-  prompt.setText(`${next}\nTrigger: where you point   Grip: at the controller\nB: undo   Stick: height ${wallHeight.toFixed(1)} m\n${
-    markNote || `${Math.max(0, corners.length - 1)} walls marked. Y: cancel`}`);
+  const next = corners.length === 0 ? 'Hold a controller to one end of a wall'
+    : corners.length === 1 ? 'Now the other end of the wall' : 'A: play, or mark the next corner';
+  prompt.setText(`${next}\nand squeeze the grip\nB: undo   Stick: height ${wallHeight.toFixed(1)} m   Y: options\n${
+    markNote || `${Math.max(0, corners.length - 1)} ${corners.length === 2 ? 'wall' : 'walls'} marked (v${VERSION})`}`);
 
   if (closed || (input.jumpPressed && corners.length >= 2)) finishMarking(head);
 }
@@ -563,128 +504,19 @@ function playOn(first, others, planes, head) {
   }
   mode = 'playing';
   stage.visible = true;
-  picker.visible = false;
   pointer.visible = false;
   prompt.visible = false;
 }
 
-function startPicking() {
+/** Back to the marked walls, or to marking them if there are none yet. */
+function backToWalls() {
   closeMenu();
   stopMarking();
-  mode = 'picking';
-  scanNote = '';
-  pickStarted = performance.now();
-  stage.visible = false;
-  picker.visible = true;
-  pointer.visible = true;
-  prompt.visible = true;
-}
-
-function readPlanes(xrFrame) {
-  const space = renderer.xr.getReferenceSpace();
-  const planes = [];
-  const m = new THREE.Matrix4();
-  const v = new THREE.Vector3();
-  for (const plane of xrFrame.detectedPlanes ?? []) {
-    const pose = xrFrame.getPose(plane.planeSpace, space);
-    if (!pose) continue;
-    m.fromArray(pose.transform.matrix);
-    planes.push({
-      label: plane.semanticLabel ?? (plane.orientation === 'vertical' ? 'wall' : ''),
-      points: plane.polygon.map((p) => v.set(p.x, p.y, p.z).applyMatrix4(m).toArray()),
-      normal: new THREE.Vector3(0, 1, 0).transformDirection(m).toArray(),
-      changed: plane.lastChangedTime,
-    });
-  }
-  return planes;
-}
-
-/** A blank wall 1.8 m in front of the player, for when there is no usable scan. */
-function virtualWall(head, forward) {
-  const f = new THREE.Vector3(forward.x, 0, forward.z).normalize();
-  const centre = new THREE.Vector3(head.x, 0, head.z).addScaledVector(f, 1.8);
-  const right = new THREE.Vector3(-f.z, 0, f.x);
-  const corner = (s, y) => centre.clone().addScaledVector(right, s * 1.2).setY(y).toArray();
-  return {
-    label: 'wall',
-    normal: [-f.x, 0, -f.z],
-    points: [corner(-1, 0), corner(1, 0), corner(1, 2.2), corner(-1, 2.2)],
-  };
-}
-
-const outlineWall = new THREE.LineBasicMaterial({ color: 0x66ccff });
-const outlineAimed = new THREE.LineBasicMaterial({ color: 0xffd23f });
-
-function updatePicking(xrFrame, input) {
-  const xrCamera = renderer.xr.getCamera();
-  const head = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
-  const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
-  const reported = readPlanes(xrFrame);
-  const planes = marked ?? tidyRoom(reported, head.toArray());
-  const floor = reported.find((p) => p.label === 'floor');
-  if (floor) roomCentre = [0, 1, 2].map((i) => (i === 1 ? 0 : floor.points.reduce((sum, p) => sum + p[i], 0) / floor.points.length));
-  const surfaces = planes.filter((p) => p.label === 'wall');
-  const framed = (p, minWidth) => {
-    const f = wallFrame(p, head.toArray(), minWidth);
-    if (f) f.plane = p;
-    return f;
-  };
-  const walls = surfaces.map((p) => framed(p)).filter(Boolean);
-  // Narrower stretches cannot be chosen, but a route round the room can cross them.
-  const joinable = walls.concat(surfaces.filter((p) => !wallFrame(p, head.toArray()))
-    .map((p) => framed(p, 0.25)).filter(Boolean));
-  const waited = performance.now() - pickStarted;
-
-  // With no scan yet, ask the headset to run Space Setup (allowed once per session).
-  if (input.jumpPressed || (!marked && !reported.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
-    marked = null;
-    scanRoom();
-  }
-  if (input.runPressed) return startMarking();
-  const fallback = !walls.length && waited > 4000;
-  if (fallback) walls.push(wallFrame(virtualWall(head, forward), head.toArray()));
-
-  const from = new THREE.Vector3().setFromMatrixPosition(activeController.matrixWorld);
-  const dir = new THREE.Vector3(0, 0, -1).transformDirection(activeController.matrixWorld);
-  let aimed = null;
-  for (const w of walls) {
-    const hit = rayWall(w, from.toArray(), dir.toArray());
-    if (hit && (!aimed || hit.t < aimed.hit.t)) aimed = { wall: w, hit };
-  }
-  pointer.scale.z = aimed ? aimed.hit.t : 2;
-
-  for (const line of picker.children) line.geometry.dispose();
-  picker.clear();
-  const route = aimed && allAround ? chainWalls(aimed.wall, joinable) : aimed ? [aimed.wall] : [];
-  for (const w of allAround ? joinable : walls) {
-    const at = (x, y) => new THREE.Vector3(...w.origin)
-      .addScaledVector(new THREE.Vector3(...w.right), x)
-      .addScaledVector(new THREE.Vector3(...w.normal), 0.01)
-      .setY(y);
-    const points = [at(0, 0.01), at(w.width, 0.01), at(w.width, w.height), at(0, w.height)];
-    picker.add(new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(points), route.includes(w) ? outlineAimed : outlineWall,
-    ));
-  }
-
-  prompt.position.copy(head).addScaledVector(forward, 1);
-  prompt.lookAt(head);
-  prompt.position.y -= 0.15;
-  // B switches between one wall and all round; the menu button still opens the menu.
-  if (input.upPressed) {
-    allAround = !allAround;
-    showWalls();
-  }
-
-  const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
-    : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
-      : 'Looking for your walls...';
-  const extent = allAround ? `all round the room (${route.length || walls.length} walls)` : 'one wall';
-  const source = marked ? `Using the walls you marked (v${VERSION})`
-    : `Using ${planes.filter((p) => p.label === 'wall').length} of ${reported.filter((p) => p.label === 'wall').length} walls reported (v${VERSION})`;
-  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan again  Grip: mark  Y: tower'}\n${source}`);
-
-  if (input.selectPressed && aimed) playOn(aimed.wall, joinable, planes, head);
+  if (!marked) return startMarking();
+  placeWall(marked.first, marked.frames, marked.planes);
+  mode = 'playing';
+  stage.visible = true;
+  pointer.visible = prompt.visible = false;
 }
 
 function headPose() {
@@ -697,7 +529,7 @@ function headPose() {
 
 function closeMenu() {
   menu.close();
-  pointer.visible = ['picking', 'marking', 'placing'].includes(mode);
+  pointer.visible = mode === 'placing';
 }
 
 /** The options, opened with the menu button (or Y). The game waits while it is up. */
@@ -712,25 +544,26 @@ function openMenu() {
     items.push(
       { label: 'Restart the climb', run: then(restart) },
       { label: 'New layout', run: then(() => { seed++; newLevel(); }) },
-      { label: strip.tower ? 'Back to walls' : 'Choose a wall or rescan', run: then(startPicking) },
     );
-  }
-  if (mode === 'marking') items.push({ label: 'Cancel marking', run: then(startPicking) });
-  else if (mode === 'placing') items.push({ label: 'Cancel tower', run: then(startPicking) });
-  else items.push(
-    { label: strip?.tower && mode === 'playing' ? 'Move the tower' : 'Tower mode', run: then(startPlacing) },
-    { label: 'Mark walls myself', run: then(startMarking) },
-  );
-  if (mode === 'picking' || (mode === 'playing' && !strip.tower)) items.push(
-    {
-      label: `Walls: ${allAround ? 'all round' : 'one'} (change)`,
-      run: then(() => {
-        allAround = !allAround;
-        showWalls();
-        if (mode === 'playing') placeWall(chosen.first, chosen.others, chosen.planes);
-      }),
-    },
-  );
+    if (strip.tower) items.push({ label: 'Back to walls', run: then(backToWalls) });
+    items.push(
+      { label: strip.tower ? 'Move the tower' : 'Tower mode', run: then(startPlacing) },
+      { label: marked ? 'Mark the walls again' : 'Mark walls', run: then(startMarking) },
+    );
+    if (!strip.tower && marked?.frames.length > 1) {
+      items.push({
+        label: `Walls: ${allAround ? 'all round' : 'one'} (change)`,
+        run: then(() => {
+          allAround = !allAround;
+          showWalls();
+          placeWall(marked.first, marked.frames, marked.planes);
+        }),
+      });
+    }
+  } else if (mode === 'marking') {
+    if (marked) items.push({ label: 'Keep my old walls', run: then(backToWalls) });
+    items.push({ label: 'Tower mode', run: then(startPlacing) });
+  } else items.push({ label: 'Cancel tower', run: then(backToWalls) });
   items.push(
     { label: `Music: ${music.on ? 'on' : 'off'} (change)`, run: then(() => { music.toggle(); showMusic(); }) },
     { label: 'Leave AR', run: then(() => session.end()) },
@@ -755,7 +588,6 @@ async function enterAR() {
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: ['plane-detection'],
     });
     renderer.xr.setReferenceSpaceType('local-floor');
     await renderer.xr.setSession(session);
@@ -763,10 +595,8 @@ async function enterAR() {
     $('status').textContent = `Could not start AR: ${e.message}`;
     return;
   }
-  demoRoom.visible = demoSides.visible = scenery.visible = false;
-  if (roomView) roomView.visible = false;
-  captureAsked = false;
-  startPicking();
+  scenery.visible = false;
+  startMarking();
   session.addEventListener('end', () => {
     session = null;
     mode = 'preview';
@@ -774,39 +604,29 @@ async function enterAR() {
     stopMarking();
     marked = roomCentre = null; // positions are only good for this session
     stage.visible = true;
-    picker.visible = prompt.visible = pointer.visible = false;
+    prompt.visible = pointer.visible = false;
     showPreview();
     openSplash();
   });
-  // Recentring the headset moves the origin, so the wall has to be chosen again.
+  // Recentring the headset moves the origin, so the walls have to be marked again.
   renderer.xr.getReferenceSpace()?.addEventListener('reset', () => {
     marked = roomCentre = null; // the marks moved with the origin
-    startPicking();
+    startMarking();
   });
 }
 
 let showMine = false; // play in the saved room rather than the pretend one
-let roomView = null;
 
 let webTower = false; // the Wall / Tower choice on the web page
 
 function showPreview() {
   const saved = showMine && !webTower ? loadRoom() : null;
-  if (roomView) {
-    scene.remove(roomView);
-    roomView.dispose();
-    roomView = null;
-  }
-  demoRoom.visible = !saved && !webTower;
-  demoSides.visible = !saved && !webTower && allAround;
   scenery.visible = true;
   if (webTower) {
     placeTower([0, 0, 0], [0, 1.5, 3]);
     return;
   }
   if (saved) {
-    roomView = createRoomView(saved, photoFor);
-    scene.add(roomView);
     const walls = savedWalls(saved);
     placeWall(walls[0], walls, saved.planes);
     return;
@@ -843,8 +663,8 @@ function showRoomChoice() {
   $('room-mine').disabled = !saved;
   $('room-mine').setAttribute('aria-pressed', showMine && Boolean(saved));
   $('room-default').setAttribute('aria-pressed', !(showMine && saved));
-  $('room-note').textContent = saved ? 'Your scanned room is saved in this browser.'
-    : document.body.classList.contains('has-ar') ? 'To add your room, start AR and choose a wall, or load a room file.'
+  $('room-note').textContent = saved ? 'Your room is saved in this browser.'
+    : document.body.classList.contains('has-ar') ? 'To add your room, start AR and mark your walls, or load a room file.'
       : 'To add your room, load a room file or open a room link made on a headset.';
 }
 
@@ -861,7 +681,7 @@ $('room-mine').addEventListener('click', () => chooseRoom(true));
 
 // ---------- splash screen ----------
 
-const paused = () => !session && ['splash', 'saved', 'camera', 'crop'].some((id) => !$(id).hidden);
+const paused = () => !session && ['splash', 'saved'].some((id) => !$(id).hidden);
 
 function openSplash() {
   $('splash').hidden = false;
@@ -915,8 +735,6 @@ if (fromLink) preferMine(true);
 showMine = prefersMine();
 showPreview();
 openSplash();
-// On a phone, a room without photos asks for them straight away.
-if (showMine && isPhone() && (fromLink || !savedWalls(loadRoom()).some((w) => photoFor(w.key)))) panel.open();
 
 const FIXED = 1 / 120;
 let previous = null;
@@ -924,7 +742,7 @@ let accumulator = 0;
 let jumpQueued = false;
 let attackQueued = false;
 
-renderer.setAnimationLoop((now, xrFrame) => {
+renderer.setAnimationLoop((now) => {
   const dt = previous === null ? FIXED : Math.min(0.05, (now - previous) / 1000);
   previous = now;
   const input = readInput(renderer.xr.isPresenting ? session : null);
@@ -939,8 +757,6 @@ renderer.setAnimationLoop((now, xrFrame) => {
 
   if (menu.open || input.menuUsed) {
     jumpQueued = attackQueued = false; // the game is paused
-  } else if (mode === 'picking') {
-    if (xrFrame) updatePicking(xrFrame, input);
   } else if (mode === 'marking') {
     updateMarking(input);
   } else if (mode === 'placing') {

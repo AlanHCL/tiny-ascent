@@ -45,7 +45,7 @@ document.getElementById('run')?.addEventListener('click', (e) => {
 
 // A thumbstick used as a scroll wheel by the browser also moves the climber.
 addEventListener('wheel', (e) => {
-  if (e.target.closest?.('#splash, #saved, #camera, #crop')) return; // let the panels scroll
+  if (e.target.closest?.('#splash, #saved')) return; // let the panels scroll
   e.preventDefault();
   wheel = { x: e.deltaX, y: e.deltaY, until: performance.now() + 160 };
 }, { passive: false });

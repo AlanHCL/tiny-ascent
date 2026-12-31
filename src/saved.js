@@ -36,15 +36,11 @@ export function fromCode(code) {
   }
 }
 
-/** Stays the same for a wall across rescans that barely move it, so its photo is kept. */
-export const wallKey = (frame) => [...frame.origin, frame.width].map((v) => (Math.round(v * 5) / 5).toFixed(1)).join(',');
-
-/** Every wall of a saved room, the chosen one first, each with its key. */
+/** Every wall of a saved room, the chosen one first. */
 export function savedWalls(room) {
   const order = [room.wall, ...room.planes.keys()].filter((i, n, all) => all.indexOf(i) === n);
   return order
     .filter((i) => room.planes[i].label === 'wall')
     .map((i) => wallFrame(room.planes[i], room.head, 0.25))
-    .filter(Boolean)
-    .map((frame) => ({ ...frame, key: wallKey(frame) }));
+    .filter(Boolean);
 }

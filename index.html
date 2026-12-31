@@ -34,7 +34,7 @@
             <button id="room-default">Default room</button>
             <button id="room-mine">My room</button>
           </div>
-          <button id="room">Scans, photos and files</button>
+          <button id="room">Room link and files</button>
           <p id="room-note"></p>
         </section>
         <section class="card">
@@ -65,7 +65,7 @@
           <tr><td>Drop down</td><td>&#9660;</td><td>Down or S</td><td class="ar-only">Stick firmly down</td></tr>
           <tr><td>Ice axe</td><td>&#9935;&#xFE0E;</td><td>F or J</td><td class="ar-only">Trigger</td></tr>
           <tr><td>Run</td><td>&#187;</td><td>Shift</td><td class="ar-only">Grip</td></tr>
-          <tr class="ar-only"><td>Mark walls yourself</td><td></td><td></td><td>Grip while choosing a wall, or the options</td></tr>
+          <tr class="ar-only"><td>Mark walls</td><td></td><td></td><td>Hold a controller to the wall and squeeze grip</td></tr>
           <tr class="ar-only"><td>Tower mode</td><td></td><td></td><td>Options, then Tower mode</td></tr>
           <tr><td>Options</td><td>Menu</td><td>Escape</td><td class="ar-only">Y</td></tr>
         </table>
@@ -95,27 +95,13 @@
   <section id="saved" class="sheet" hidden>
     <h2>Saved room</h2>
     <p id="saved-intro"></p>
-    <div id="saved-walls"></div>
     <button id="saved-show"></button>
     <button id="saved-link">Copy room link</button>
     <button id="saved-file">Save room file</button>
     <label class="button">Load room file<input id="saved-load" type="file" accept=".json,application/json" hidden></label>
-    <button id="saved-forget" class="quiet">Delete my saved room and photos</button>
+    <button id="saved-forget" class="quiet">Delete my saved room</button>
     <button id="saved-close" class="primary">Done</button>
     <p id="saved-note" role="status"></p>
-  </section>
-  <section id="camera" class="sheet" hidden>
-    <video id="camera-view" playsinline muted></video>
-    <p id="camera-note" role="status"></p>
-    <button id="camera-take">Take photo</button>
-    <label class="button">Choose from photos<input id="camera-file" type="file" accept="image/*" hidden></label>
-    <button id="camera-cancel">Cancel</button>
-  </section>
-  <section id="crop" class="sheet" hidden>
-    <p>Drag the four dots to the corners of the wall.</p>
-    <canvas id="crop-canvas"></canvas>
-    <button id="crop-use">Use this photo</button>
-    <button id="crop-cancel">Cancel</button>
   </section>
   <script type="module" src="./src/main.js"></script>
 </body>

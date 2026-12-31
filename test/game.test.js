@@ -6,8 +6,6 @@ import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.j
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
 import { packRoom, checkRoom, toCode, fromCode, savedWalls } from '../src/saved.js';
 import { floorHit, addCorner, markedPlanes } from '../src/marking.js';
-import { tidyRoom } from '../src/tidy.js';
-import { quadMapper } from '../src/photo.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from '../src/strip.js';
 
 const DT = 1 / 120;
@@ -300,7 +298,6 @@ test('a scanned room survives being saved and shared', () => {
   assert.deepEqual(loaded, room);
   const walls = savedWalls(loaded);
   assert.equal(walls.length, 4);
-  assert.equal(new Set(walls.map((w) => w.key)).size, 4);
   assert.deepEqual(walls[0].normal, [0, 0, 1]);
   assert.equal(chainWalls(walls[0], walls).length, 4);
 });
@@ -312,36 +309,6 @@ test('broken or hostile room data is refused', () => {
     assert.equal(checkRoom(bad), null);
   }
   assert.equal(packRoom(DEMO_ROOM, [0, 1.5, 0], { label: 'wall', points: [] }), null);
-});
-
-test('straightening maps the marked corners onto the wall corners', () => {
-  const corners = [[120, 80], [900, 140], [950, 700], [60, 760]];
-  const map = quadMapper(corners);
-  [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
-    map(u, v).forEach((value, axis) => assert.ok(Math.abs(value - corners[i][axis]) < 1e-6));
-  });
-});
-
-const floorUnder = (changed) => ({
-  label: 'floor', normal: [0, 1, 0], changed,
-  points: [[-1.5, 0, -1.5], [1.5, 0, -1.5], [1.5, 0, 1.5], [-1.5, 0, 1.5]],
-});
-const moved = (plane, dx, dz, changed) => ({ ...plane, changed, points: plane.points.map(([x, y, z]) => [x + dx, y, z + dz]) });
-
-test('overlapping scans and other rooms are reduced to one set of walls', () => {
-  const current = DEMO_ROOM.map((p) => ({ ...p, changed: 200 }));
-  const old = DEMO_ROOM.map((p) => moved(p, 0.12, -0.15, 100));
-  const nextDoor = DEMO_ROOM.map((p) => moved(p, 6, 0, 200));
-  const tidy = tidyRoom([floorUnder(200), moved(floorUnder(100), 0.12, -0.15, 100), ...old, ...current, ...nextDoor], [0, 1.6, 0]);
-  const walls = tidy.filter((p) => p.label === 'wall');
-  assert.equal(walls.length, 4);
-  assert.ok(walls.every((w) => w.changed === 200));
-  assert.equal(tidy.filter((p) => p.label === 'table').length, 1);
-});
-
-test('a clean scan is left as it is, with or without a floor', () => {
-  assert.equal(tidyRoom(DEMO_ROOM, [0, 1.5, 0]).length, DEMO_ROOM.length);
-  assert.equal(tidyRoom([floorUnder(1), ...DEMO_ROOM], [0, 1.5, 0]).length, DEMO_ROOM.length + 1);
 });
 
 test('walls marked by hand make a room the game can use', () => {
