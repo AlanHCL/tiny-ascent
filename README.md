@@ -101,6 +101,15 @@ and press A, to carry on, restart, choose a wall or rescan, switch between one
 wall and all round, turn music on or off, or leave AR. To go back into AR, press
 **Start in my room** on the web page.
 
+## Marking walls yourself
+
+If the scan is offset or wrong, squeeze **grip** while choosing a wall (or pick
+**Mark walls myself** in the options). Point at the floor where a wall starts and
+pull the trigger, then where it ends. Carry on round the room for more walls, and
+press **A** to play. Grip marks the spot under the controller instead, so you can
+touch a wall that has furniture in front of it. **B** undoes, and the stick sets
+the height. Marks last until you leave AR.
+
 ## If walls overlap
 
 The headset can report other rooms and older scans along with this one. The game

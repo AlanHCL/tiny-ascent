@@ -15,9 +15,10 @@ import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhon
 import { createRoomView } from './roomview.js';
 import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
+import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '17'; // shown on screen; raise it with each release
+const VERSION = '18'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -113,7 +114,7 @@ function place(object, x, y, depth) {
   return spot.wall;
 }
 
-let mode = 'preview'; // 'preview' | 'picking' | 'playing'
+let mode = 'preview'; // 'preview' | 'picking' | 'marking' | 'playing'
 let strip = null;
 let features = null;
 let allAround = params.get('walls') === 'all';
@@ -299,7 +300,9 @@ const controller = renderer.xr.getController(0);
 const controller2 = renderer.xr.getController(1);
 let activeController = controller;
 for (const c of [controller, controller2]) {
-  c.addEventListener('selectstart', () => { activeController = c; c.add(pointer); });
+  for (const type of ['selectstart', 'squeezestart']) {
+    c.addEventListener(type, () => { activeController = c; c.add(pointer); });
+  }
   scene.add(c);
 }
 controller.add(pointer);
@@ -330,8 +333,132 @@ function scanRoom() {
   }
 }
 
+// ---------- marking walls by hand ----------
+
+let marked = null; // walls marked this AR session, used instead of the scan
+let corners = [];
+let wallHeight = HEIGHTS.start;
+let markNote = '';
+const guides = new THREE.Group(); // the walls marked so far
+const reticle = new THREE.Mesh(
+  new THREE.RingGeometry(0.035, 0.05, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide }),
+);
+picker.parent.add(guides, reticle);
+guides.visible = reticle.visible = false;
+const guideLine = new THREE.LineBasicMaterial({ color: 0xffd23f });
+
+function drawGuides() {
+  for (const line of guides.children) line.geometry.dispose();
+  guides.clear();
+  const add = (points) => guides.add(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(...p))), guideLine,
+  ));
+  corners.forEach(([x, , z], i) => {
+    add([[x, 0, z], [x, wallHeight, z]]);
+    if (!i) return;
+    const [ax, , az] = corners[i - 1];
+    add([[ax, 0.005, az], [x, 0.005, z]]);
+    add([[ax, wallHeight, az], [x, wallHeight, z]]);
+  });
+}
+
+function startMarking() {
+  closeMenu();
+  mode = 'marking';
+  corners = [];
+  markNote = '';
+  drawGuides();
+  stage.visible = picker.visible = false;
+  guides.visible = pointer.visible = prompt.visible = true;
+}
+
+function stopMarking() {
+  guides.visible = reticle.visible = false;
+}
+
+/** Builds the game on the marked walls: one wall from two corners, all round from more. */
+function finishMarking(head) {
+  const planes = markedPlanes(corners, head.toArray(), wallHeight);
+  // Look at each wall from just in front of it, so it faces into the room.
+  const frames = planes.map((p) => {
+    const middle = [0, 1.5, 2].map((i) => (i === 1 ? 1.5 : (p.points[0][i] + p.points[1][i]) / 2 + p.normal[i] * 0.3));
+    const frame = wallFrame(p, middle, 0.25);
+    if (frame) frame.plane = p;
+    return frame;
+  }).filter(Boolean);
+  // Start at the left-hand end: the wall that no other wall leads into.
+  const leadsInto = (a, b) => Math.hypot(a.origin[0] + a.right[0] * a.width - b.origin[0], a.origin[2] + a.right[2] * a.width - b.origin[2]) < 0.05;
+  const first = frames.find((f) => !frames.some((other) => other !== f && leadsInto(other, f))) ?? frames[0];
+  if (!first || (frames.length === 1 && !wallFrame(first.plane, head.toArray()))) {
+    markNote = 'A wall needs to be at least 80 cm wide';
+    corners = corners.slice(0, 1);
+    drawGuides();
+    return;
+  }
+  marked = planes;
+  allAround = frames.length > 1;
+  showWalls();
+  stopMarking();
+  playOn(first, frames, planes, head);
+}
+
+function updateMarking(input) {
+  const { head, forward } = headPose();
+  const from = new THREE.Vector3().setFromMatrixPosition(activeController.matrixWorld);
+  const dir = new THREE.Vector3(0, 0, -1).transformDirection(activeController.matrixWorld);
+  const aimed = floorHit(from.toArray(), dir.toArray());
+  pointer.scale.z = aimed ? from.distanceTo(new THREE.Vector3(...aimed)) : 2;
+  reticle.visible = Boolean(aimed);
+  if (aimed) reticle.position.set(aimed[0], 0.006, aimed[2]);
+
+  if (input.navUpPressed || input.navDownPressed) {
+    const by = input.navUpPressed ? HEIGHTS.step : -HEIGHTS.step;
+    wallHeight = Math.max(HEIGHTS.min, Math.min(HEIGHTS.max, wallHeight + by));
+    drawGuides();
+  }
+  // Trigger marks where you point; grip marks under the controller, to touch a wall behind furniture.
+  const point = input.selectPressed ? aimed : input.runPressed ? [from.x, 0, from.z] : null;
+  let closed = false;
+  if (point) {
+    ({ corners, closed } = addCorner(corners, point));
+    markNote = '';
+    drawGuides();
+  }
+  if (input.upPressed && corners.length) { // B
+    corners = corners.slice(0, -1);
+    drawGuides();
+  }
+
+  prompt.position.copy(head).addScaledVector(forward, 1);
+  prompt.lookAt(head);
+  prompt.position.y -= 0.25;
+  const next = corners.length === 0 ? 'Mark a corner: where wall meets floor'
+    : corners.length === 1 ? 'Mark the other end of the wall' : 'A: done, or mark the next corner';
+  prompt.setText(`${next}\nTrigger: where you point   Grip: at the controller\nB: undo   Stick: height ${wallHeight.toFixed(1)} m\n${
+    markNote || `${Math.max(0, corners.length - 1)} walls marked. Y: cancel`}`);
+
+  if (closed || (input.jumpPressed && corners.length >= 2)) finishMarking(head);
+}
+
+/** Starts the climb on a chosen wall and keeps the room for the web page too. */
+function playOn(first, others, planes, head) {
+  placeWall(first, others, planes);
+  const scanned = first.plane && packRoom(planes, head.toArray(), first.plane);
+  if (scanned && saveRoom(scanned)) {
+    showMine = true;
+    preferMine(true);
+  }
+  mode = 'playing';
+  stage.visible = true;
+  picker.visible = false;
+  pointer.visible = false;
+  prompt.visible = false;
+}
+
 function startPicking() {
   closeMenu();
+  stopMarking();
   mode = 'picking';
   scanNote = '';
   pickStarted = performance.now();
@@ -381,7 +508,7 @@ function updatePicking(xrFrame, input) {
   const head = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
   const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
   const reported = readPlanes(xrFrame);
-  const planes = tidyRoom(reported, head.toArray());
+  const planes = marked ?? tidyRoom(reported, head.toArray());
   const surfaces = planes.filter((p) => p.label === 'wall');
   const framed = (p, minWidth) => {
     const f = wallFrame(p, head.toArray(), minWidth);
@@ -395,9 +522,11 @@ function updatePicking(xrFrame, input) {
   const waited = performance.now() - pickStarted;
 
   // With no scan yet, ask the headset to run Space Setup (allowed once per session).
-  if (input.jumpPressed || (!reported.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
+  if (input.jumpPressed || (!marked && !reported.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
+    marked = null;
     scanRoom();
   }
+  if (input.runPressed) return startMarking();
   const fallback = !walls.length && waited > 4000;
   if (fallback) walls.push(wallFrame(virtualWall(head, forward), head.toArray()));
 
@@ -436,24 +565,12 @@ function updatePicking(xrFrame, input) {
   const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
     : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
       : 'Looking for your walls...';
-  const seen = planes.filter((p) => p.label === 'wall').length;
   const extent = allAround ? `all round the room (${route.length || walls.length} walls)` : 'one wall';
-  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan the room again'}\nUsing ${seen} of ${reported.filter((p) => p.label === 'wall').length} walls reported (v${VERSION})`);
+  const source = marked ? `Using the walls you marked (v${VERSION})`
+    : `Using ${planes.filter((p) => p.label === 'wall').length} of ${reported.filter((p) => p.label === 'wall').length} walls reported (v${VERSION})`;
+  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan again   Grip: mark walls myself'}\n${source}`);
 
-  if (input.selectPressed && aimed) {
-    placeWall(aimed.wall, joinable, planes);
-    // Keep the scan so this room can be played on the web page too.
-    const scanned = aimed.wall.plane && packRoom(planes, head.toArray(), aimed.wall.plane);
-    if (scanned && saveRoom(scanned)) {
-      showMine = true;
-      preferMine(true);
-    }
-    mode = 'playing';
-    stage.visible = true;
-    picker.visible = false;
-    pointer.visible = false;
-    prompt.visible = false;
-  }
+  if (input.selectPressed && aimed) playOn(aimed.wall, joinable, planes, head);
 }
 
 function headPose() {
@@ -466,7 +583,7 @@ function headPose() {
 
 function closeMenu() {
   menu.close();
-  pointer.visible = mode === 'picking';
+  pointer.visible = mode === 'picking' || mode === 'marking';
 }
 
 /** The options, opened with the menu button (or Y). The game waits while it is up. */
@@ -480,10 +597,13 @@ function openMenu() {
   if (mode === 'playing') {
     items.push(
       { label: 'Restart the climb', run: then(restart) },
+      { label: 'New layout', run: then(() => { seed++; newLevel(); }) },
       { label: 'Choose a wall or rescan', run: then(startPicking) },
     );
   }
-  items.push(
+  if (mode === 'marking') items.push({ label: 'Cancel marking', run: then(startPicking) });
+  else items.push({ label: 'Mark walls myself', run: then(startMarking) });
+  if (mode !== 'marking') items.push(
     {
       label: `Walls: ${allAround ? 'all round' : 'one'} (change)`,
       run: then(() => {
@@ -492,6 +612,8 @@ function openMenu() {
         if (mode === 'playing') placeWall(chosen.first, chosen.others, chosen.planes);
       }),
     },
+  );
+  items.push(
     { label: `Music: ${music.on ? 'on' : 'off'} (change)`, run: then(() => { music.toggle(); showMusic(); }) },
     { label: 'Leave AR', run: then(() => session.end()) },
   );
@@ -531,13 +653,18 @@ async function enterAR() {
     session = null;
     mode = 'preview';
     menu.close();
+    stopMarking();
+    marked = null; // positions are only good for this session
     stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
     showPreview();
     openSplash();
   });
   // Recentring the headset moves the origin, so the wall has to be chosen again.
-  renderer.xr.getReferenceSpace()?.addEventListener('reset', startPicking);
+  renderer.xr.getReferenceSpace()?.addEventListener('reset', () => {
+    marked = null; // the marks moved with the origin
+    startPicking();
+  });
 }
 
 let showMine = false; // play in the saved room rather than the pretend one
@@ -675,6 +802,8 @@ renderer.setAnimationLoop((now, xrFrame) => {
     jumpQueued = attackQueued = false; // the game is paused
   } else if (mode === 'picking') {
     if (xrFrame) updatePicking(xrFrame, input);
+  } else if (mode === 'marking') {
+    updateMarking(input);
   } else {
     const waiting = paused();
     if (!waiting && input.newLevelPressed) {

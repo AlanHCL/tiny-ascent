@@ -5,6 +5,7 @@ import { createPlayer, stepPlayer } from '../src/physics.js';
 import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
 import { packRoom, checkRoom, toCode, fromCode, savedWalls } from '../src/saved.js';
+import { floorHit, addCorner, markedPlanes } from '../src/marking.js';
 import { tidyRoom } from '../src/tidy.js';
 import { quadMapper } from '../src/photo.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from '../src/strip.js';
@@ -334,6 +335,24 @@ test('overlapping scans and other rooms are reduced to one set of walls', () => 
 test('a clean scan is left as it is, with or without a floor', () => {
   assert.equal(tidyRoom(DEMO_ROOM, [0, 1.5, 0]).length, DEMO_ROOM.length);
   assert.equal(tidyRoom([floorUnder(1), ...DEMO_ROOM], [0, 1.5, 0]).length, DEMO_ROOM.length + 1);
+});
+
+test('walls marked by hand make a room the game can use', () => {
+  assert.deepEqual(floorHit([0, 1, 0], [0, -0.6, -0.8]).map((v) => Math.round(v * 100) / 100), [0, 0, -1.33]);
+  assert.equal(floorHit([0, 1, 0], [0, 0, -1]), null);
+  let corners = [];
+  let closed = false;
+  for (const p of [[-1.5, 0, -1.5], [1.5, 0, -1.5], [1.52, 0, -1.48], [1.5, 0, 1.5], [-1.5, 0, 1.5], [-1.4, 0, -1.45]]) {
+    ({ corners, closed } = addCorner(corners, p));
+  }
+  assert.equal(closed, true);
+  assert.equal(corners.length, 5); // the double press was ignored
+  const planes = markedPlanes(corners, [0, 1.6, 0], 2.2);
+  const frames = planes.map((p) => wallFrame(p, [0, 1.5, 0]));
+  assert.equal(frames.length, 4);
+  for (const [i, f] of frames.entries()) assert.ok(f.normal.every((v, k) => Math.abs(v - planes[i].normal[k]) < 1e-9));
+  assert.equal(chainWalls(frames[0], frames).length, 4);
+  assert.ok(packRoom(planes, [0, 1.6, 0], planes[0]));
 });
 
 test('falling opens the paraglider and lands gently', () => {

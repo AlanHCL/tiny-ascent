@@ -55,7 +55,7 @@ function has(code) {
   return keys.has(code) || Boolean(state && (state.down || performance.now() < state.until));
 }
 
-const last = { jump: false, restart: false, newLevel: false, select: false, music: false, attack: false, menu: false, navUp: false, navDown: false };
+const last = { jump: false, restart: false, newLevel: false, select: false, music: false, attack: false, run: false, menu: false, navUp: false, navDown: false };
 
 export function readInput(session) {
   const held = {
