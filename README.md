@@ -108,6 +108,10 @@ uses the floor you are standing on to pick your room and keeps the newest of any
 overlapping walls. To remove the extras for good, delete old rooms in the
 headset's Space Setup settings and scan once.
 
+## The summit
+
+Reach the flag for fireworks, confetti, a fanfare and a cheering mountaineer.
+
 ## Animals
 
 A Yeti stands on a ledge near the highest doorway and throws snowballs, which

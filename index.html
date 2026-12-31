@@ -39,12 +39,13 @@
         </section>
         <section class="card">
           <h2>Climb</h2>
-          <button id="walls">Walls: one</button>
           <button id="newlevel">New layout</button>
-          <button id="restart">Restart climb</button>
+          <p>Reshuffles the ledges, caves and animals, and starts a fresh climb on the same walls.</p>
         </section>
         <section class="card">
           <h2>Settings</h2>
+          <button id="walls">Walls: one</button>
+          <button id="restart">Restart climb</button>
           <button id="music">Music: on</button>
           <button id="refresh">Clear cache and reload</button>
           <p>Clearing the cache downloads the latest game. Your saved room is kept.</p>
@@ -69,6 +70,11 @@
       </footer>
     </div>
   </main>
+  <div id="won" hidden>
+    <h2>&#127881; Summit reached!</h2>
+    <button id="won-again">Climb again</button>
+    <button id="won-new" class="primary">New layout</button>
+  </div>
   <nav id="pad" class="pad" aria-label="Control pad">
     <button class="corner" data-keys="ArrowLeft Space" aria-label="Jump left">&#8598;</button>
     <button data-keys="ArrowUp Space" aria-label="Jump, or enter a door">&#9650;</button>

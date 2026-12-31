@@ -60,6 +60,9 @@ footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify
 .pad button.corner { font-size: calc(var(--key) * .34); background: rgba(23, 32, 54, .7); }
 .pad button.held, .pad button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
+#won { position: fixed; z-index: 1; left: 50%; top: 64px; transform: translateX(-50%); width: min(92%, 360px); display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 14px; border-radius: 16px; background: rgba(23, 32, 54, .94); border: 2px solid var(--accent); }
+#won h2 { width: 100%; margin: 0; text-align: center; color: var(--accent); font-size: 22px; }
+
 /* Room and photo sheets */
 .sheet { position: fixed; inset: 0; z-index: 3; overflow: auto; padding: 24px 16px; background: rgba(9, 13, 24, .97); text-align: center; }
 .sheet .button, .sheet button { display: block; width: 100%; max-width: 420px; margin: 8px auto; }

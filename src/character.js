@@ -175,6 +175,14 @@ export function createCharacter() {
         legPose = [[-1.0, 1.4], [0.45, 0.5]];
         armPose = [[0.5, -0.6, -1.9], [-0.9, -0.6, 1.9]];
       }
+      // At the summit: hop, with both arms waving.
+      const cheering = state.won && state.grounded && !moving && !state.attack;
+      const hop = cheering ? Math.abs(Math.sin(time * 7)) : 0;
+      if (cheering) {
+        const wave = Math.sin(time * 14) * 0.25;
+        armPose = [[0, -0.2, -2.7 + wave], [0, -0.2, 2.7 + wave]];
+        legPose = [[-hop * 0.3, hop * 0.7], [-hop * 0.3, hop * 0.7]];
+      }
       // Raise the axe, then chop down and forwards.
       if (state.attack) {
         const t = state.attack.t / ATTACK_TIME;
@@ -193,7 +201,7 @@ export function createCharacter() {
         ease(arm, 'z', armPose[i][2]);
       });
       ease(body, 'x', sprint ? 0.22 : 0);
-      body.position.y = moving ? Math.abs(Math.sin(phase)) * (sprint ? 0.006 : 0.003) : Math.sin(time * 2.2) * 0.0008;
+      body.position.y = cheering ? hop * 0.025 : moving ? Math.abs(Math.sin(phase)) * (sprint ? 0.006 : 0.003) : Math.sin(time * 2.2) * 0.0008;
 
       open = Math.max(0, Math.min(1, open + (state.gliding ? dt * 5 : -dt * 8)));
       glider.visible = open > 0;

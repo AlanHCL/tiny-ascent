@@ -111,7 +111,32 @@ export function createMusic() {
   let nextBar = 0;
   let on = true;
 
+  /** A rising brass flourish and a cymbal, over the theme. */
+  function fanfare() {
+    if (context?.state !== 'running') return;
+    const start = context.currentTime + 0.05;
+    const notes = [[0, 62, 0.16], [0.16, 66, 0.16], [0.32, 69, 0.16], [0.48, 74, 0.5], [1.0, 69, 0.18], [1.2, 74, 1.4],
+      [1.2, 78, 1.4], [1.2, 81, 1.4]];
+    for (const [at, midi, length] of notes) {
+      for (const detune of [-6, 6]) {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = hz(midi);
+        osc.detune.value = detune;
+        gain.gain.setValueAtTime(0, start + at);
+        gain.gain.linearRampToValueAtTime(0.1, start + at + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + at + length);
+        osc.connect(gain).connect(master);
+        osc.start(start + at);
+        osc.stop(start + at + length);
+      }
+    }
+    nextBar = start + 3; // let the theme wait for it
+  }
+
   return {
+    fanfare,
     get on() { return on; },
     /** Browsers only allow sound after a click or key press, so call this from one. */
     start() {

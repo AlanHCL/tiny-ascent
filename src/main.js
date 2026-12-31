@@ -4,6 +4,7 @@ import { createPlayer, stepPlayer } from './physics.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
+import { createCelebration } from './celebration.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
 import { createMusic } from './music.js';
@@ -16,7 +17,7 @@ import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '14'; // shown on screen; raise it with each release
+const VERSION = '16'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -69,6 +70,15 @@ const character = createCharacter();
 stage.add(character.root);
 const sign = createSign();
 stage.add(sign);
+const celebration = createCelebration();
+stage.add(celebration.root);
+let celebrated = false;
+
+function endCelebration() {
+  celebrated = false;
+  celebration.stop();
+  $('won').hidden = true;
+}
 
 // The sun follows the climber from wall to wall, casting soft shadows onto the one he is on.
 const sun = new THREE.DirectionalLight(0xfff3e0, 1.9);
@@ -149,6 +159,7 @@ function newLevel() {
 }
 
 function restart() {
+  endCelebration();
   player = createPlayer(level);
   enemies = createEnemies(level, seed);
   if (animals) stage.remove(animals.root);
@@ -588,6 +599,7 @@ const paused = () => !session && ['splash', 'saved', 'camera', 'crop'].some((id)
 
 function openSplash() {
   $('splash').hidden = false;
+  $('won').hidden = true;
   $('topbar').hidden = $('pad').hidden = $('actions').hidden = true;
   fitView();
   showRoomChoice();
@@ -595,6 +607,7 @@ function openSplash() {
 
 function closeSplash() {
   $('splash').hidden = true;
+  $('won').hidden = !celebrated;
   $('topbar').hidden = $('pad').hidden = $('actions').hidden = false;
   fitView();
   $('play').textContent = 'Resume';
@@ -603,6 +616,11 @@ function closeSplash() {
 
 $('play').addEventListener('click', closeSplash);
 $('menu').addEventListener('click', openSplash);
+$('won-again').addEventListener('click', () => restart());
+$('won-new').addEventListener('click', () => {
+  seed++;
+  newLevel();
+});
 $('restart').addEventListener('click', () => { restart(); closeSplash(); });
 $('newlevel').addEventListener('click', () => {
   seed++;
@@ -670,7 +688,7 @@ renderer.setAnimationLoop((now, xrFrame) => {
     accumulator = waiting ? 0 : accumulator + dt;
     while (accumulator >= FIXED) {
       stepPlayer(player, { ...input, jumpPressed: jumpQueued, attackPressed: attackQueued }, level, FIXED);
-      stepEnemies(enemies, player, FIXED);
+      if (!player.won) stepEnemies(enemies, player, FIXED); // no snowballs at the party
       jumpQueued = false;
       attackQueued = false;
       accumulator -= FIXED;
@@ -682,6 +700,14 @@ renderer.setAnimationLoop((now, xrFrame) => {
     lightWall(place(character.root, player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.47 * inDoor)));
 
     best = Math.max(best, player.grounded ? player.y : 0);
+    if (player.won && !celebrated) {
+      celebrated = true;
+      place(celebration.root, level.goal.x, level.goal.y, 0);
+      celebration.start();
+      music.fanfare();
+      $('won').hidden = Boolean(session);
+    }
+    celebration.update(dt);
     const height = `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
       ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}`;
     // In AR the height floats above the wall; on the web page it sits in the top bar.
