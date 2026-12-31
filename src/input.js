@@ -55,9 +55,10 @@ function has(code) {
   return keys.has(code) || Boolean(state && (state.down || performance.now() < state.until));
 }
 
-const last = { jump: false, restart: false, newLevel: false, select: false, music: false, attack: false, run: false, menu: false, navUp: false, navDown: false };
+const last = { leftPinch: false, rightPinch: false, jump: false, restart: false, newLevel: false, select: false, music: false, attack: false, run: false, menu: false, navUp: false, navDown: false };
 
-export function readInput(session) {
+/** `hands` is what hands.js made of the tracked hands, or null with controllers. */
+export function readInput(session, hands = null) {
   const held = {
     move: 0,
     run: runLocked || has('ShiftLeft') || has('ShiftRight'),
@@ -71,6 +72,8 @@ export function readInput(session) {
     navDown: false,
     newLevel: has('KeyN'),
     select: false,
+    leftPinch: false,
+    rightPinch: false,
     music: false, // the M key is handled in main.js
   };
   if (has('ArrowLeft') || has('KeyA')) held.move -= 1;
@@ -92,7 +95,8 @@ export function readInput(session) {
     // Axes 2 and 3 are the stick. Pushing it up does nothing in play, as that happens by accident.
     for (const source of session.inputSources) {
       const pad = source.gamepad;
-      if (!pad) continue;
+      // A tracked hand reports its pinch as a trigger too; hands.js reads hands instead.
+      if (!pad || source.hand) continue;
       const x = pad.axes[2] ?? 0;
       const y = pad.axes[3] ?? 0;
       if (Math.abs(x) > 0.2 && Math.abs(x) > Math.abs(held.move)) held.move = x;
@@ -108,6 +112,13 @@ export function readInput(session) {
       held.music ||= pressed(pad, 3);
       if (source.handedness === 'left') held.menu ||= pressed(pad, 7) || pressed(pad, 5); // menu, or Y
       else held.up ||= pressed(pad, 5); // B goes through a cave
+    }
+    if (hands) {
+      if (Math.abs(hands.move) > Math.abs(held.move)) held.move = hands.move;
+      for (const name of ['run', 'jump', 'attack', 'down', 'menu']) held[name] ||= hands[name];
+      held.leftPinch = hands.leftPinch;
+      held.rightPinch = hands.rightPinch;
+      held.select ||= hands.leftPinch || hands.rightPinch;
     }
   } else {
     for (const pad of navigator.getGamepads?.() ?? []) {

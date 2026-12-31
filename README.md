@@ -32,6 +32,22 @@ is a night sky with stars, moon and peaks, over rocky grassland. The walls are d
 The flat view follows the climber up close. The zoom button (or C, or pinching)
 switches to a wider view or the whole view. AR options appear only on headsets.
 
+## Hands, no controllers
+
+Put the controllers down and the Quest switches to hand tracking.
+
+| To do this | Gesture |
+|---|---|
+| Walk | Pinch thumb and finger on your left hand, hold, and move it left or right |
+| Run | Move it further |
+| Drop off a ledge | Pull the left pinch well down |
+| Jump (hold for higher) | Pinch with your right hand |
+| Enter a cave | Stand still at the mouth and pinch with your right hand |
+| Swing the ice axe | Chop downwards with your open right hand |
+| Options | Left thumb to middle finger; point and pinch to choose |
+| Mark a corner | Point at it and pinch with your right hand |
+| Finish marking | Pinch with your left hand |
+
 ## Controls
 
 | Action | Quest controllers | Keyboard | Gamepad |

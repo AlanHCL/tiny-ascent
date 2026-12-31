@@ -17,10 +17,11 @@ import { createRoomPanel, loadRoom, saveRoom, takeRoomFromLink, isPhone, isHeads
 import { createMenu } from './menu.js';
 import { towerStrip, towerAngle, towerRadius } from './towershape.js';
 import { buildMountain, bend } from './tower.js';
+import { createHands } from './hands.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '25'; // shown on screen; raise it with each release
+const VERSION = '26'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -339,6 +340,7 @@ const controller = renderer.xr.getController(0);
 const controller2 = renderer.xr.getController(1);
 let activeController = controller;
 for (const c of [controller, controller2]) {
+  c.addEventListener('connected', (e) => { c.userData.hand = e.data.handedness; });
   for (const type of ['selectstart', 'squeezestart']) {
     c.addEventListener(type, () => { activeController = c; c.add(pointer); });
   }
@@ -355,6 +357,50 @@ const beams = [controller, controller2].map((c) => {
 let session = null;
 const menu = createMenu();
 scene.add(menu.object);
+// ---------- hands instead of controllers ----------
+
+const hands = createHands();
+let usingHands = false;
+// The walking joystick: a ring where the left pinch began and a bead where the hand is now.
+const stickRing = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.002, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+const stickBead = new THREE.Mesh(new THREE.SphereGeometry(0.008, 16, 10), stickRing.material);
+stickRing.visible = stickBead.visible = false;
+scene.add(stickRing, stickBead);
+
+function readHands(xrFrame, dt) {
+  const space = renderer.xr.getReferenceSpace();
+  const seen = { left: null, right: null };
+  usingHands = false;
+  for (const source of session.inputSources) {
+    if (!source.hand || !(source.handedness in seen)) continue;
+    usingHands = true;
+    const at = (joint) => {
+      const pose = xrFrame.getJointPose(source.hand.get(joint), space);
+      return pose && [pose.transform.position.x, pose.transform.position.y, pose.transform.position.z];
+    };
+    const [thumb, index, middle, wrist] = ['thumb-tip', 'index-finger-tip', 'middle-finger-tip', 'wrist'].map(at);
+    if (thumb && index && middle && wrist) seen[source.handedness] = { thumb, index, middle, wrist };
+  }
+  const camera = renderer.xr.getCamera();
+  const across = new THREE.Vector3(1, 0, 0).transformDirection(camera.matrixWorld).setY(0).normalize();
+  const result = usingHands ? hands.update(seen, across.toArray(), dt) : null;
+  stickRing.visible = stickBead.visible = Boolean(result?.stick) && mode === 'playing' && !menu.open;
+  if (result?.stick) {
+    stickRing.position.set(...result.stick.origin);
+    stickRing.lookAt(new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld));
+    stickBead.position.set(...result.stick.now);
+  }
+  return result;
+}
+
+/** With hands, a jump pinch while standing at a cave mouth goes in. */
+function handCave(input) {
+  if (!usingHands || !input.jumpPressed || input.move !== 0 || !player.grounded) return input;
+  const atCave = level.doors.some((d) => d.platform === player.platform && Math.abs(d.x - player.x) < 0.05);
+  if (!atCave) return input;
+  return { ...input, up: true, jump: false, jumpPressed: false };
+}
+
 // ---------- marking walls by hand ----------
 
 let marked = null; // the walls marked this AR session: { first, frames, planes }
@@ -464,6 +510,11 @@ function finishMarking(head) {
   playOn(first, frames, planes, head);
 }
 
+function undoCorner() {
+  corners = corners.slice(0, -1);
+  drawGuides();
+}
+
 function updateMarking(input) {
   const { head, forward } = headPose();
   const spot = (c) => new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
@@ -485,26 +536,30 @@ function updateMarking(input) {
     drawGuides();
   }
   let closed = false;
-  if (input.runPressed) { // the grip, on the controller pointing at the corner
-    const hit = aims[activeController === controller ? 0 : 1];
+  // With controllers, the grip marks; with hands, a right pinch.
+  if (usingHands ? input.rightPinchPressed : input.runPressed) {
+    const used = usingHands ? [controller, controller2].find((c) => c.userData.hand === 'right') : activeController;
+    const hit = aims[used === controller2 ? 1 : 0];
     if (hit) ({ corners, closed } = addCorner(corners, hit));
     markNote = hit ? '' : 'Point down at the floor';
     drawGuides();
   }
-  if (input.upPressed && corners.length) { // B
-    corners = corners.slice(0, -1);
-    drawGuides();
-  }
+  if (input.upPressed) undoCorner(); // B
 
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.25;
   const next = corners.length === 0 ? 'Point at the bottom corner of a wall'
     : corners.length === 1 ? 'Now point at its other corner' : 'A: play, or mark the next corner';
-  prompt.setText(`${next}\nand squeeze the grip\nB: undo   Stick: height ${wallHeight.toFixed(1)} m   Y: options\n${
+  const help = usingHands
+    ? `and pinch with your right hand\nLeft pinch: play   Left thumb + middle finger: options`
+    : `and squeeze the grip\nB: undo   Stick: height ${wallHeight.toFixed(1)} m   Y: options`;
+  const lead = usingHands ? next.replace('A: play', 'Left pinch: play') : next;
+  prompt.setText(`${lead}\n${help}\n${
     markNote || `${Math.max(0, corners.length - 1)} ${corners.length === 2 ? 'wall' : 'walls'} marked (v${VERSION})`}`);
 
-  if (closed || (input.jumpPressed && corners.length >= 2)) finishMarking(head);
+  const done = usingHands ? input.leftPinchPressed : input.jumpPressed;
+  if (closed || (done && corners.length >= 2)) finishMarking(head);
 }
 
 /** Starts the climb on a chosen wall and keeps the room for the web page too. */
@@ -574,6 +629,7 @@ function openMenu() {
       });
     }
   } else if (mode === 'marking') {
+    if (corners.length) items.push({ label: 'Undo last corner', run: then(undoCorner) });
     if (marked) items.push({ label: 'Keep my old walls', run: then(backToWalls) });
     items.push({ label: 'Tower mode', run: then(startPlacing) });
   } else items.push({ label: 'Cancel tower', run: then(backToWalls) });
@@ -601,6 +657,7 @@ async function enterAR() {
   try {
     session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['local-floor'],
+      optionalFeatures: ['hand-tracking'],
     });
     renderer.xr.setReferenceSpaceType('local-floor');
     await renderer.xr.setSession(session);
@@ -755,10 +812,12 @@ let accumulator = 0;
 let jumpQueued = false;
 let attackQueued = false;
 
-renderer.setAnimationLoop((now) => {
+renderer.setAnimationLoop((now, xrFrame) => {
   const dt = previous === null ? FIXED : Math.min(0.05, (now - previous) / 1000);
   previous = now;
-  const input = readInput(renderer.xr.isPresenting ? session : null);
+  const tracked = renderer.xr.isPresenting && xrFrame ? readHands(xrFrame, dt) : null;
+  if (!tracked) stickRing.visible = stickBead.visible = false;
+  let input = readInput(renderer.xr.isPresenting ? session : null, tracked);
   if (input.musicPressed) { music.toggle(); showMusic(); }
   music.update();
 
@@ -781,6 +840,7 @@ renderer.setAnimationLoop((now) => {
       newLevel();
     }
     if (!waiting && input.restartPressed) restart();
+    input = handCave(input);
 
     jumpQueued = !waiting && (jumpQueued || input.jumpPressed);
     attackQueued = !waiting && (attackQueued || input.attackPressed);
@@ -812,8 +872,9 @@ renderer.setAnimationLoop((now) => {
     // In AR the height floats above the wall; on the web page it sits in the top bar.
     sign.visible = Boolean(session);
     if (session) {
-      sign.setText(player.won ? 'You reached the top!\nY: menu to play again'
-        : `${height}\nStick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options`);
+      const help = usingHands ? 'Left pinch and drag: walk\nRight pinch: jump or cave   Chop: axe\nLeft thumb + middle: options'
+        : 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options';
+      sign.setText(player.won ? `You reached the top!\n${usingHands ? 'Options' : 'Y: menu'} to play again` : `${height}\n${help}`);
     } else {
       // Narrow screens have room for the numbers only.
       const text = player.won ? 'You reached the top!' : innerWidth < 480 ? height.replace('Height ', '') : height;

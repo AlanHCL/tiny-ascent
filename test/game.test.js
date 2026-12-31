@@ -5,6 +5,7 @@ import { createPlayer, stepPlayer } from '../src/physics.js';
 import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
 import { packRoom, checkRoom, toCode, fromCode, savedWalls } from '../src/saved.js';
+import { createHands } from '../src/hands.js';
 import { floorHit, addCorner, markedPlanes } from '../src/marking.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from '../src/strip.js';
 
@@ -340,6 +341,35 @@ test('every tower can be climbed, spiralling round and through the middle', () =
       throw new Error(`seed ${seed}: ${e.message}`);
     }
   }
+});
+
+// A hand at (x, y): `gap` separates the thumb from the first finger, `middle` from the second.
+const hand = (x, y, gap = 0.08, middle = 0.09) => ({
+  thumb: [x, y, -0.4], index: [x + gap, y, -0.4], middle: [x, y + middle, -0.4], wrist: [x, y - 0.08, -0.3],
+});
+
+test('a left pinch works as a joystick and a right pinch jumps', () => {
+  const hands = createHands();
+  const step = (left, right) => hands.update({ left, right }, [1, 0, 0], 1 / 72);
+  assert.deepEqual(step(hand(0, 1), hand(0.3, 1)).move, 0);
+  assert.equal(step(hand(0, 1, 0.01), null).move, 0); // pinched, not yet moved
+  assert.ok(step(hand(0.08, 1, 0.01), null).move > 0.9);
+  assert.equal(step(hand(0.08, 1, 0.03), null).run, false); // still held, not yet let go
+  assert.equal(step(hand(-0.2, 1, 0.01), null).run, true);
+  assert.equal(step(hand(0, 0.85, 0.01), null).down, true);
+  assert.equal(step(hand(0, 1), null).move, 0);
+  const jump = step(null, hand(0.3, 1, 0.01));
+  assert.ok(jump.jump && !jump.attack);
+});
+
+test('a downward chop swings the axe and the middle finger opens the options', () => {
+  const hands = createHands();
+  const step = (left, right) => hands.update({ left, right }, [1, 0, 0], 1 / 72);
+  step(null, hand(0.3, 1.2));
+  assert.equal(step(null, hand(0.3, 1.195)).attack, false); // a gentle movement
+  assert.equal(step(null, hand(0.3, 1.15)).attack, true);
+  const options = step(hand(0, 1, 0.08, 0.008), null);
+  assert.ok(options.menu && !options.leftPinch);
 });
 
 test('falling opens the paraglider and lands gently', () => {
