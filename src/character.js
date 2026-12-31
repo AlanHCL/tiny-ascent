@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DOOR_TIME } from './physics.js';
+import { DOOR_TIME, ATTACK_TIME } from './physics.js';
 
 // A 15 cm mountaineer built from simple shapes: beanie, goggles, pack and ice axe.
 export const HEIGHT = 0.15;
@@ -157,7 +157,7 @@ export function createCharacter() {
       // Move in profile, turned slightly towards the viewer. Face the room when idle or gliding.
       const moving = state.grounded && Math.abs(state.vx) > 0.01;
       const sprint = moving && state.running;
-      const yaw = state.gliding ? state.vx * 1.2 : moving || !state.grounded ? state.facing * 1.25 : 0;
+      const yaw = state.gliding ? state.vx * 1.2 : moving || !state.grounded || state.attack ? state.facing * 1.25 : 0;
       body.rotation.y += (yaw - body.rotation.y) * Math.min(1, dt * 14);
 
       phase += dt * (sprint ? 25 : moving ? 18 : 0);
@@ -173,7 +173,13 @@ export function createCharacter() {
         legPose = [[-1.0, 1.4], [0.45, 0.5]];
         armPose = [[0.5, -0.6, -1.9], [-0.9, -0.6, 1.9]];
       }
-      const k = Math.min(1, dt * 22);
+      // Raise the axe, then chop down and forwards.
+      if (state.attack) {
+        const t = state.attack.t / ATTACK_TIME;
+        const chop = t < 0.3 ? -3.0 : -3.0 + Math.min(1, (t - 0.3) / 0.3) * 2.6;
+        armPose[0] = [chop, t < 0.3 ? -0.9 : -0.2, -0.1];
+      }
+      const k = Math.min(1, dt * (state.attack ? 45 : 22));
       const ease = (object, axis, to) => { object.rotation[axis] += (to - object.rotation[axis]) * k; };
       legs.forEach((leg, i) => {
         ease(leg, 'x', legPose[i][0]);
@@ -197,6 +203,8 @@ export function createCharacter() {
       // Stepping into and out of a doorway.
       const t = state.door ? 1 - Math.abs(state.door.t / DOOR_TIME - 0.5) * 2 : 0;
       root.scale.setScalar(1 - 0.85 * t);
+      // Flicker briefly after being knocked.
+      body.visible = state.safe <= 0 || Math.floor(state.safe * 12) % 2 === 0;
       return t;
     },
   };

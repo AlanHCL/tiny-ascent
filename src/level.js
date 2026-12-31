@@ -47,7 +47,7 @@ export function generateLevel({ width, height, keepouts = [], ledges = [], seed 
   function tryJump(cur, dir) {
     const y = cur.y + STEP;
     for (let i = 0; i < 12; i++) {
-      const w = between(0.17, 0.3);
+      const w = between(0.18, 0.36);
       let x0;
       if (cur.kind === 'floor') x0 = between(0.05, width - w - 0.05);
       else {

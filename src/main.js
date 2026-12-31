@@ -6,9 +6,11 @@ import { createCharacter } from './character.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
 import { createMusic } from './music.js';
+import { createEnemies, stepEnemies } from './enemies.js';
+import { createAnimals } from './animals.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '5'; // shown on screen; raise it with each release
+const VERSION = '6'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -88,6 +90,8 @@ let features = null;
 let level = null;
 let player = null;
 let levelMesh = null;
+let enemies = [];
+let animals = null;
 let best = 0;
 
 function placeWall(newFrame, planes) {
@@ -115,6 +119,10 @@ function newLevel() {
 
 function restart() {
   player = createPlayer(level);
+  enemies = createEnemies(level, seed);
+  if (animals) wallGroup.remove(animals.root);
+  animals = createAnimals(enemies);
+  wallGroup.add(animals.root);
   best = 0;
 }
 
@@ -352,6 +360,7 @@ const FIXED = 1 / 120;
 let previous = null;
 let accumulator = 0;
 let jumpQueued = false;
+let attackQueued = false;
 
 renderer.setAnimationLoop((now, xrFrame) => {
   const dt = previous === null ? FIXED : Math.min(0.05, (now - previous) / 1000);
@@ -371,20 +380,24 @@ renderer.setAnimationLoop((now, xrFrame) => {
     if (input.restartPressed) restart();
 
     jumpQueued ||= input.jumpPressed;
+    attackQueued ||= input.attackPressed;
     accumulator += dt;
     while (accumulator >= FIXED) {
-      stepPlayer(player, { ...input, jumpPressed: jumpQueued }, level, FIXED);
+      stepPlayer(player, { ...input, jumpPressed: jumpQueued, attackPressed: attackQueued }, level, FIXED);
+      stepEnemies(enemies, player, FIXED);
       jumpQueued = false;
+      attackQueued = false;
       accumulator -= FIXED;
     }
 
     levelMesh.wave(now / 1000);
+    animals.update(dt, now / 1000);
     const inDoor = character.update(player, dt, now / 1000);
     character.root.position.set(player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.45 * inDoor));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move, up: door  A: jump  Grip: run\nB: restart   Y: walls   Stick click: music'
-      : 'Arrows: move, up: door  Space: jump  Shift: run\nR: restart  N: new level  C: camera  M: music';
+    const controls = session ? 'Stick: move, up: door  A: jump\nGrip: run  Trigger: axe  B: restart  Y: walls'
+      : 'Arrows: move, up: door  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
     sign.setText(player.won
       ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm\n${controls}`);
@@ -395,4 +408,4 @@ renderer.setAnimationLoop((now, xrFrame) => {
 });
 
 // Read-only hook for automated tests.
-window.tinyAscent = { get state() { return { mode, level, player, frame, features }; } };
+window.tinyAscent = { get state() { return { mode, level, player, frame, features, enemies }; } };

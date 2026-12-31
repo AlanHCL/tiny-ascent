@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateLevel, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
+import { createEnemies, stepEnemies, KINDS } from '../src/enemies.js';
 import { DEMO_PLANES, wallFrame, wallFeatures } from '../src/room.js';
 
 const DT = 1 / 120;
@@ -107,6 +108,68 @@ test('holding run is faster than walking', () => {
     return player.x - 1;
   };
   assert.ok(distance(true) > distance(false) * 1.5);
+});
+
+const arena = () => ({
+  width: 2, goal: { platform: 0, x: 1.9, y: 0 }, doors: [], platforms: [{ id: 0, x0: 0, x1: 2, y: 0 }],
+});
+const animal = (type) => ({ type, platform: 0, y: 0, x: 1.1, min: 1.1, max: 1.1, dir: -1, hp: KINDS[type].hp, hurt: 0, dying: 0, dead: false, lastSwing: 0 });
+
+function swingAt(player, level, enemies) {
+  for (let t = 0; t < 1; t += DT) {
+    stepPlayer(player, { ...idle, attackPressed: t === 0 }, level, DT);
+    stepEnemies(enemies, player, DT);
+  }
+}
+
+test('the axe kills a wolf in one swing and a bear in three', () => {
+  for (const [type, needed] of [['wolf', 1], ['bear', 3]]) {
+    const level = arena();
+    const player = { ...createPlayer(level), x: 1.0, facing: 1, safe: 99 };
+    const enemies = [animal(type)];
+    for (let i = 1; i <= needed; i++) {
+      assert.ok(!enemies[0].dead, `${type} died early`);
+      player.x = 1.0;
+      swingAt(player, level, enemies);
+    }
+    assert.ok(enemies[0].dead, type);
+  }
+});
+
+test('swinging the wrong way misses', () => {
+  const level = arena();
+  const player = { ...createPlayer(level), x: 1.0, facing: -1, safe: 99 };
+  const enemies = [animal('wolf')];
+  swingAt(player, level, enemies);
+  assert.equal(enemies[0].hp, 1);
+});
+
+test('touching an animal knocks the climber back', () => {
+  const level = arena();
+  const player = { ...createPlayer(level), x: 1.06 };
+  stepEnemies([animal('wolf')], player, DT);
+  assert.equal(player.grounded, false);
+  assert.ok(run(player, level, idle, () => player.grounded));
+  assert.ok(player.x < 1.0, `ended at ${player.x}`);
+});
+
+test('animals keep clear of the start, the flag and doorways', () => {
+  const wall = demoWall();
+  let bears = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const level = generateLevel({ ...wall.frame, keepouts: wall.keepouts, ledges: wall.ledges, seed });
+    const enemies = createEnemies(level, seed);
+    assert.ok(enemies.length >= 2, `seed ${seed}`);
+    for (const e of enemies) {
+      bears += e.type === 'bear';
+      assert.notEqual(e.platform, level.goal.platform);
+      assert.ok(e.platform !== 0 || e.min - level.width / 2 > 0.5);
+      for (const d of level.doors.filter((d) => d.platform === e.platform)) {
+        assert.ok(Math.abs(e.x - d.x) > 0.1, `seed ${seed}: ${e.type} on a doorway`);
+      }
+    }
+  }
+  assert.ok(bears > 50);
 });
 
 test('falling opens the paraglider and lands gently', () => {

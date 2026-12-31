@@ -8,7 +8,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-const last = { jump: false, restart: false, repick: false, newLevel: false, select: false, music: false };
+const last = { jump: false, restart: false, repick: false, newLevel: false, select: false, music: false, attack: false };
 
 export function readInput(session) {
   const held = {
@@ -16,6 +16,7 @@ export function readInput(session) {
     run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
     up: keys.has('ArrowUp') || keys.has('KeyW'),
     jump: keys.has('Space'),
+    attack: keys.has('KeyF') || keys.has('KeyJ'),
     restart: keys.has('KeyR'),
     repick: false,
     newLevel: keys.has('KeyN'),
@@ -40,7 +41,8 @@ export function readInput(session) {
       held.jump ||= pressed(pad, 4);
       held.select ||= pressed(pad, 0);
       held.music ||= pressed(pad, 3);
-      held.run ||= pressed(pad, 0) || pressed(pad, 1); // trigger or grip
+      held.attack ||= pressed(pad, 0); // trigger
+      held.run ||= pressed(pad, 1); // grip
       if (source.handedness === 'left') held.repick ||= pressed(pad, 5);
       else held.restart ||= pressed(pad, 5);
     }
@@ -53,7 +55,8 @@ export function readInput(session) {
       held.up ||= pressed(pad, 12);
       held.jump ||= pressed(pad, 0);
       held.restart ||= pressed(pad, 9);
-      held.run ||= pressed(pad, 2) || pressed(pad, 7);
+      held.attack ||= pressed(pad, 2);
+      held.run ||= pressed(pad, 5) || pressed(pad, 7);
       held.newLevel ||= pressed(pad, 3);
     }
   }

@@ -41,7 +41,8 @@ and other surfaces the headset is reporting.
 | Action | Quest controllers | Keyboard | Gamepad |
 |---|---|---|---|
 | Walk / steer the glider | Thumbstick | Arrows or A, D | Left stick or D-pad |
-| Run (hold) | Trigger or grip | Shift | X or right trigger |
+| Run (hold) | Grip | Shift | Right bumper or trigger |
+| Swing the ice axe | Trigger | F or J | X |
 | Jump (hold for higher) | A or X | Space | A |
 | Enter a door | Thumbstick up | Up or W | Stick up |
 | Restart | B | R | Start |
@@ -52,6 +53,12 @@ and other surfaces the headset is reporting.
 Gamepads are read in the desktop preview. In the headset, use the Quest controllers.
 Press C on desktop to make the camera follow the climber.
 Add `?seed=7` to the address for a different level.
+
+## Animals
+
+Wolves and bears patrol some ledges and charge if you get onto theirs. Face one
+and swing the axe: a wolf takes one hit, a bear three. Bumping into one knocks
+you back, and off the ledge if you are near the edge. Restarting brings them back.
 
 ## How the level is built
 

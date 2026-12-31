@@ -7,6 +7,8 @@ export const JUMP_SPEED = 1.05; // about 22 cm of jump height
 export const GLIDE_FALL = 0.22;
 export const GLIDE_AFTER = 0.12; // drop below the take-off point before the canopy opens
 export const DOOR_TIME = 0.7;
+export const ATTACK_TIME = 0.32;
+export const ATTACK_HIT_AT = 0.1; // the moment in a swing when the axe lands
 const HALF_FOOT = 0.015;
 const COYOTE = 0.1;
 
@@ -16,15 +18,33 @@ export function createPlayer(level) {
     grounded: true, platform: 0, facing: 1, running: false,
     takeoffY: 0, airTime: 0, gliding: false, jumping: false,
     door: null, won: false, upWasHeld: false,
+    attack: null, swings: 0, knock: 0, knockDir: 0, safe: 0,
   };
+}
+
+export function knockBack(s, direction) {
+  s.knock = 0.3;
+  s.knockDir = direction;
+  s.safe = 1.3; // time to get away before being hit again
+  s.vy = 0.55;
+  s.grounded = false;
+  s.jumping = true;
+  s.airTime = 0;
+  s.attack = null;
 }
 
 const standsOn = (p, x) => x >= p.x0 - HALF_FOOT && x <= p.x1 + HALF_FOOT;
 
-/** input: { move: -1..1, run: boolean, jump: boolean (held), jumpPressed: boolean, up: boolean } */
+/** input: { move: -1..1, run: boolean, jump: boolean (held), jumpPressed: boolean, attackPressed: boolean, up: boolean } */
 export function stepPlayer(s, input, level, dt) {
   const upPressed = input.up && !s.upWasHeld;
   s.upWasHeld = input.up;
+  s.safe = Math.max(0, s.safe - dt);
+  if (s.attack) {
+    s.attack.t += dt;
+    if (s.attack.t >= ATTACK_TIME) s.attack = null;
+  }
+  if (input.attackPressed && !s.attack && !s.gliding && !s.door) s.attack = { t: 0, id: ++s.swings };
 
   if (s.door) {
     const d = s.door;
@@ -35,6 +55,7 @@ export function stepPlayer(s, input, level, dt) {
       s.x = exit.x;
       s.y = s.takeoffY = exit.y;
       s.platform = exit.platform;
+      s.safe = 1; // a moment to get your bearings
     }
     if (d.t >= DOOR_TIME) s.door = null;
     return s;
@@ -44,6 +65,12 @@ export function stepPlayer(s, input, level, dt) {
   if (Math.abs(move) > 0.1) s.facing = Math.sign(move);
   s.running = Boolean(input.run) && Math.abs(move) > 0.1;
   s.vx = Math.abs(move) > 0.1 ? move * (s.running ? RUN_SPEED : WALK_SPEED) : 0;
+
+  if (s.knock > 0) {
+    s.knock -= dt;
+    s.vx = s.knockDir * 0.4;
+    s.running = false;
+  }
 
   if (s.grounded && upPressed) {
     const door = level.doors.find((d) => d.platform === s.platform && Math.abs(d.x - s.x) < 0.05);
@@ -61,7 +88,7 @@ export function stepPlayer(s, input, level, dt) {
     s.jumping = true;
   }
   // Letting go early gives a shorter hop.
-  if (s.jumping && !input.jump && s.vy > JUMP_SPEED * 0.45) s.vy = JUMP_SPEED * 0.45;
+  if (s.jumping && s.knock <= 0 && !input.jump && s.vy > JUMP_SPEED * 0.45) s.vy = JUMP_SPEED * 0.45;
 
   s.x = Math.max(0.02, Math.min(level.width - 0.02, s.x + s.vx * dt));
 
