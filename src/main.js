@@ -20,7 +20,7 @@ import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '19'; // shown on screen; raise it with each release
+const VERSION = '20'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -855,7 +855,7 @@ const paused = () => !session && ['splash', 'saved', 'camera', 'crop'].some((id)
 function openSplash() {
   $('splash').hidden = false;
   $('won').hidden = true;
-  $('topbar').hidden = $('pad').hidden = $('actions').hidden = true;
+  $('topbar').hidden = $('pad').hidden = true;
   fitView();
   showRoomChoice();
 }
@@ -863,7 +863,7 @@ function openSplash() {
 function closeSplash() {
   $('splash').hidden = true;
   $('won').hidden = !celebrated;
-  $('topbar').hidden = $('pad').hidden = $('actions').hidden = false;
+  $('topbar').hidden = $('pad').hidden = false;
   fitView();
   $('play').textContent = 'Resume';
   document.activeElement?.blur(); // so that Space jumps rather than pressing a hidden button
