@@ -5,6 +5,7 @@ import { DEMO_PLANES, DEMO_ROOM, wallFrame, rayWall } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
 import { createScenery } from './scenery.js';
+import { buildRockFace } from './rockface.js';
 import { createCelebration } from './celebration.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
 import { readInput } from './input.js';
@@ -21,7 +22,7 @@ import { buildMountain, bend } from './tower.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '21'; // shown on screen; raise it with each release
+const VERSION = '22'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -149,12 +150,20 @@ function placeWall(first, others, planes) {
   newLevel();
 }
 
+let mountain = false;
+
 function newLevel() {
   for (const group of wallGroups.children) group.traverse((o) => o.geometry?.dispose());
   wallGroups.clear();
   const size = { width: strip.width, height: strip.height, seed };
   level = strip.tower ? generateTower(size)
     : generateLevel({ ...size, ...features, tour: strip.frames.length > 1, seams: strip.seams });
+  // On the web page a single wall is a mountain face, unless you have added a photo of it.
+  mountain = !session && !strip.tower && strip.frames.length === 1 && !(strip.frames[0].key && photoFor(strip.frames[0].key));
+  if (!session) {
+    demoRoom.visible = !mountain && !roomView && !strip.tower;
+    if (roomView) roomView.visible = !mountain;
+  }
   levelMeshes = strip.tower ? buildTowerMeshes() : strip.frames.map((f, i) => {
     const group = new THREE.Group();
     group.matrixAutoUpdate = false;
@@ -166,6 +175,10 @@ function newLevel() {
     catcher.position.set(f.width / 2, f.height / 2, 0.0015);
     catcher.receiveShadow = true;
     group.add(mesh, catcher);
+    if (mountain) {
+      catcher.visible = false; // the rock takes the shadows itself
+      group.add(buildRockFace(f.width, f.height, features.ledges, PLATFORM_DEPTH));
+    }
     wallGroups.add(group);
     return mesh;
   });
@@ -336,7 +349,7 @@ function updatePreviewCamera(dt) {
   } else {
     // Far enough back to fit the whole wall whatever the window shape.
     const { origin, right, normal, width, height } = strip.frames[0];
-    const fit = Math.max((height / 2 + 0.2) / half, (width / 2 + 0.1) / (half * camera.aspect));
+    const fit = Math.max((height / 2 + (mountain ? 0.48 : 0.2)) / half, (width / 2 + 0.1) / (half * camera.aspect));
     target.set(origin[0] + (right[0] * width) / 2, height / 2 + 0.02, origin[2] + (right[2] * width) / 2);
     wanted.copy(target).addScaledVector(new THREE.Vector3(...normal), fit);
   }
