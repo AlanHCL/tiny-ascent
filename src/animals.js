@@ -1,106 +1,152 @@
 import * as THREE from 'three';
 import { DEATH_TIME, SNOWBALL_RADIUS, WIND_UP } from './enemies.js';
 import { PLATFORM_DEPTH } from './world.js';
+import { mat, part, ball, box, rod, spike, segment, fur, bake } from './model.js';
 
-// Low-poly wolves and bears. Each faces +x and stands with its feet at the origin.
-const mat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra });
-const GREY = mat(0x6f7580);
-const PALE = mat(0xc9ccd2);
-const BROWN = mat(0x6b4326);
-const TAN = mat(0xb08258);
-const DARK = mat(0x17130f);
-const AMBER = mat(0xffb000, { emissive: 0x8a4b00 });
+// Wolves, bears and the Yeti. Each faces +x and stands with its feet at the origin.
+const GREY = mat(0x5d6066);
+const SADDLE = mat(0x2e2f34);
+const PALE = mat(0xb4b2ac);
+const BROWN = mat(0x4a2f1c);
+const UMBER = mat(0x34200f);
+const TAN = mat(0x8c6844);
+const DARK = mat(0x120e0b, { roughness: 0.45 });
+const MOUTH = mat(0x3a0f0f);
+const FANG = mat(0xe8e2cf, { roughness: 0.3 });
+const AMBER = mat(0xe39a12, { emissive: 0x6a3c00 });
+const RED = mat(0xc8261a, { emissive: 0x70100a });
 const POOF = mat(0xffffff, { emissive: 0x556070 });
+const FUR = mat(0xcfd6dc);
+const SHADE = mat(0x98a4ae);
+const HIDE = mat(0x46586a, { roughness: 0.7 });
+const HORN = mat(0x5f5140, { roughness: 0.5 });
+const SNOWBALL = mat(0xffffff, { flatShading: true, emissive: 0x334455 });
 
-function part(parent, geometry, material, x, y, z) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  parent.add(mesh);
+/** An egg-shaped lump of muscle, stretched to size, with a coat of fur. */
+function mass(parent, [x, y, z], [sx, sy, sz], material, coat) {
+  const mesh = part(parent, ball(1, 18), material, x, y, z);
+  mesh.scale.set(sx, sy, sz);
+  if (coat) fur(mesh, coat.material ?? material, { seed: Math.round((x + y * 7 + z * 13) * 9999), ...coat });
   return mesh;
 }
-const ball = (r) => new THREE.SphereGeometry(r, 18, 12);
-const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 5, 14);
 
-function legs(body, x, z, hip, radius, material, paw) {
-  return [[x, z], [x, -z], [-x, z], [-x, -z]].map(([lx, lz]) => {
+/** Four two-jointed legs: front pair, then back pair. */
+function legs(body, front, back, z, hip, radius, material, paw) {
+  const half = hip / 2;
+  return [[front, z], [front, -z], [back, z], [back, -z]].map(([lx, lz]) => {
+    const hind = lx === back;
     const pivot = new THREE.Group();
     pivot.position.set(lx, hip, lz);
     body.add(pivot);
-    part(pivot, capsule(radius, hip - 2 * radius), material, 0, -hip / 2, 0);
-    part(pivot, ball(radius * 1.25), paw, radius * 0.5, -hip + radius, 0).scale.y = 0.6;
+    part(pivot, segment(radius * (hind ? 1.75 : 1.35), radius * (hind ? 1.6 : 1.2), radius * 0.85, half), material);
+    const knee = new THREE.Group();
+    knee.position.y = -half;
+    pivot.add(knee);
+    part(knee, segment(radius * 0.9, radius * 0.82, radius * 0.72, half - radius * 0.8), material);
+    mass(knee, [radius * 0.45, -half + radius * 0.55, 0], [radius * 1.45, radius * 0.6, radius * 1.15], material);
+    for (const toe of [-0.6, 0, 0.6]) {
+      part(knee, spike(radius * 0.18, radius * 0.7, 5), DARK, radius * 1.85, -half + radius * 0.3, toe * radius).rotation.z = -Math.PI / 2 - 0.5;
+    }
+    pivot.knee = knee;
+    pivot.bend = hind ? -1 : 1;
     return pivot;
   });
 }
 
 function wolf(body) {
-  part(body, capsule(0.019, 0.042), GREY, -0.002, 0.05, 0).rotation.z = Math.PI / 2;
-  part(body, ball(0.022), GREY, 0.02, 0.053, 0);
-  part(body, ball(0.017), PALE, 0.028, 0.045, 0);
-  part(body, ball(0.018), GREY, 0.045, 0.071, 0);
-  part(body, new THREE.ConeGeometry(0.01, 0.026, 12), PALE, 0.067, 0.067, 0).rotation.z = -Math.PI / 2;
-  part(body, ball(0.0042), DARK, 0.08, 0.067, 0);
+  const coat = (count, material) => ({ count, length: 0.0085, material, sweep: [-1, -0.35, 0] });
+  mass(body, [0.018, 0.054, 0], [0.024, 0.0235, 0.018], GREY, coat(150)); // ribcage
+  mass(body, [-0.006, 0.0545, 0], [0.027, 0.0165, 0.0135], GREY, coat(80)); // waist
+  mass(body, [-0.026, 0.055, 0], [0.018, 0.019, 0.015], GREY, coat(90)); // hips
+  mass(body, [0.002, 0.067, 0], [0.033, 0.0085, 0.01], SADDLE, coat(90));
+  mass(body, [0.026, 0.044, 0], [0.017, 0.014, 0.013], PALE, coat(60)); // chest ruff
+  mass(body, [0.036, 0.066, 0], [0.017, 0.015, 0.012], GREY, { ...coat(90), length: 0.012 }).rotation.z = 0.6;
+  mass(body, [0.05, 0.075, 0], [0.0135, 0.0125, 0.0118], GREY, { ...coat(60), length: 0.0055 });
+  mass(body, [0.064, 0.072, 0], [0.0135, 0.0058, 0.0062], GREY); // muzzle
+  mass(body, [0.061, 0.066, 0], [0.012, 0.0032, 0.0048], PALE); // lower jaw
+  mass(body, [0.064, 0.0683, 0], [0.01, 0.0016, 0.0047], MOUTH);
+  part(body, ball(0.0032, 12), DARK, 0.0775, 0.0735, 0);
   for (const side of [-1, 1]) {
-    part(body, new THREE.ConeGeometry(0.0065, 0.018, 8), GREY, 0.04, 0.092, side * 0.01).rotation.x = side * 0.2;
-    part(body, ball(0.0032), AMBER, 0.058, 0.077, side * 0.01);
+    const ear = part(body, spike(0.0052, 0.016, 8), SADDLE, 0.045, 0.0912, side * 0.0078);
+    ear.rotation.set(side * 0.22, 0, 0.12);
+    ear.scale.set(0.6, 1, 1);
+    part(body, ball(0.0019, 10), AMBER, 0.0605, 0.0785, side * 0.0072);
+    part(body, box(0.0065, 0.0018, 0.003), SADDLE, 0.0595, 0.0812, side * 0.0075).rotation.z = -0.3;
+    for (const x of [0.068, 0.0725]) part(body, spike(0.0009, 0.004, 5), FANG, x, 0.0678, side * 0.0038).rotation.x = Math.PI;
+    mass(body, [0.05, 0.069, side * 0.0085], [0.008, 0.007, 0.0045], PALE, { count: 25, length: 0.006, sweep: [-1, -0.6, side] });
   }
-  part(body, capsule(0.008, 0.03), GREY, -0.052, 0.062, 0).rotation.z = 0.95;
-  part(body, ball(0.0075), PALE, -0.068, 0.074, 0);
-  return legs(body, 0.027, 0.013, 0.044, 0.0065, GREY, PALE);
+  mass(body, [-0.052, 0.054, 0], [0.019, 0.0085, 0.0085], GREY, { ...coat(80), length: 0.011 }).rotation.z = 0.55;
+  mass(body, [-0.067, 0.043, 0], [0.012, 0.0062, 0.0062], SADDLE, { ...coat(40), length: 0.01 }).rotation.z = 0.8;
+  return legs(body, 0.024, -0.028, 0.0125, 0.047, 0.0048, GREY, PALE);
 }
 
 function bear(body) {
-  part(body, capsule(0.035, 0.04), BROWN, -0.008, 0.075, 0).rotation.z = Math.PI / 2;
-  part(body, ball(0.038), BROWN, 0.012, 0.083, 0);
-  part(body, ball(0.028), BROWN, 0.054, 0.098, 0);
-  part(body, ball(0.015), TAN, 0.078, 0.09, 0).scale.set(1.15, 0.85, 1);
-  part(body, ball(0.0062), DARK, 0.095, 0.094, 0);
+  const coat = (count, material) => ({ count, length: 0.01, material, sweep: [-0.8, -0.8, 0] });
+  mass(body, [-0.022, 0.074, 0], [0.038, 0.035, 0.031], BROWN, coat(220)); // haunches
+  mass(body, [0.012, 0.079, 0], [0.038, 0.037, 0.032], BROWN, coat(220)); // chest
+  mass(body, [0.01, 0.107, 0], [0.026, 0.017, 0.022], UMBER, coat(110)); // shoulder hump
+  mass(body, [0.043, 0.09, 0], [0.022, 0.023, 0.02], BROWN, coat(100)).rotation.z = -0.4;
+  mass(body, [0.061, 0.093, 0], [0.022, 0.02, 0.0195], BROWN, { ...coat(110), length: 0.0065 });
+  mass(body, [0.081, 0.086, 0], [0.016, 0.0095, 0.0105], TAN); // muzzle
+  mass(body, [0.077, 0.077, 0], [0.012, 0.0045, 0.0078], UMBER); // jaw
+  mass(body, [0.08, 0.0805, 0], [0.01, 0.0022, 0.0075], MOUTH);
+  mass(body, [0.0955, 0.09, 0], [0.0045, 0.0042, 0.006], DARK);
   for (const side of [-1, 1]) {
-    part(body, ball(0.01), BROWN, 0.046, 0.124, side * 0.018);
-    part(body, ball(0.005), TAN, 0.052, 0.124, side * 0.018);
-    part(body, ball(0.0036), DARK, 0.077, 0.106, side * 0.012);
+    mass(body, [0.053, 0.1125, side * 0.015], [0.005, 0.0085, 0.0075], BROWN, { count: 25, length: 0.004, sweep: [-0.4, 1, side] });
+    part(body, ball(0.0038, 10), UMBER, 0.0575, 0.1125, side * 0.015);
+    part(body, ball(0.0022, 10), DARK, 0.0785, 0.0985, side * 0.0095);
+    part(body, box(0.009, 0.0028, 0.005), UMBER, 0.076, 0.1025, side * 0.0095).rotation.z = -0.35;
+    for (const x of [0.082, 0.089]) part(body, spike(0.0013, 0.0055, 5), FANG, x, 0.0795, side * 0.0058).rotation.x = Math.PI;
   }
-  part(body, ball(0.01), BROWN, -0.065, 0.085, 0);
-  return legs(body, 0.032, 0.022, 0.058, 0.0125, BROWN, DARK);
+  mass(body, [-0.06, 0.083, 0], [0.009, 0.008, 0.008], UMBER, coat(30));
+  return legs(body, 0.03, -0.034, 0.022, 0.062, 0.0095, BROWN, DARK);
 }
 
-const FUR = mat(0xeef3f8);
-const FACE = mat(0x6f9fc4);
-const HORN = mat(0x9a8a72);
-const SNOWBALL = mat(0xffffff, { flatShading: true, emissive: 0x334455 });
-
 function yeti(body) {
-  part(body, capsule(0.038, 0.045), FUR, -0.004, 0.092, 0);
-  part(body, ball(0.04), FUR, 0, 0.108, 0);
-  part(body, ball(0.028), FUR, 0.012, 0.158, 0);
-  part(body, ball(0.019), FACE, 0.03, 0.153, 0).scale.set(0.8, 0.95, 1);
-  part(body, ball(0.008), DARK, 0.044, 0.146, 0).scale.set(0.6, 0.6, 1.4);
+  const coat = (count, material, length = 0.017) => ({ count, length, width: 0.0028, material, sweep: [-0.2, -1, 0] });
+  mass(body, [-0.004, 0.072, 0], [0.028, 0.026, 0.03], FUR, coat(150)); // hips
+  mass(body, [-0.002, 0.108, 0], [0.036, 0.038, 0.044], FUR, coat(300)); // chest and shoulders
+  mass(body, [0.022, 0.105, 0], [0.017, 0.022, 0.025], SHADE, coat(70, SHADE, 0.012));
+  mass(body, [0.014, 0.152, 0], [0.022, 0.026, 0.023], FUR, coat(180, FUR, 0.012));
+  mass(body, [0.03, 0.149, 0], [0.012, 0.019, 0.017], HIDE); // face
+  mass(body, [0.037, 0.161, 0], [0.008, 0.006, 0.018], HIDE); // heavy brow
+  mass(body, [0.04, 0.148, 0], [0.007, 0.006, 0.007], HIDE); // nose
+  mass(body, [0.0385, 0.138, 0], [0.006, 0.0062, 0.011], MOUTH);
   for (const side of [-1, 1]) {
-    part(body, ball(0.0038), DARK, 0.044, 0.161, side * 0.008);
-    part(body, new THREE.ConeGeometry(0.007, 0.022, 8), HORN, 0.006, 0.187, side * 0.018).rotation.x = side * 0.45;
-  }
-  // Shaggy tufts.
-  for (let i = 0; i < 22; i++) {
-    const a = i * 2.4;
-    const y = 0.065 + (i / 22) * 0.07;
-    part(body, ball(0.012), FUR, Math.cos(a) * 0.032, y, Math.sin(a) * 0.03);
+    part(body, ball(0.0024, 10), RED, 0.0415, 0.155, side * 0.0072);
+    part(body, spike(0.0018, 0.0085, 6), FANG, 0.0435, 0.1385, side * 0.0068).rotation.x = Math.PI;
+    part(body, spike(0.0015, 0.006, 6), FANG, 0.043, 0.1352, side * 0.004);
+    mass(body, [0.034, 0.133, side * 0.011], [0.008, 0.011, 0.007], FUR, coat(30, FUR, 0.011));
+    // Ridged horns sweeping back.
+    for (let i = 0; i < 6; i++) {
+      part(body, rod(0.0062 - i * 0.00085, 0.0085, 10), HORN, 0.012 - i * i * 0.0012, 0.172 + i * 0.006 - i * i * 0.00035, side * (0.016 + i * 0.0022))
+        .rotation.set(side * 0.4, 0, i * 0.24);
+    }
   }
   const arms = [-1, 1].map((side) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(0, 0.128, side * 0.037);
+    shoulder.position.set(0, 0.128, side * 0.04);
     body.add(shoulder);
-    part(shoulder, capsule(0.014, 0.055), FUR, 0, -0.04, side * 0.006);
-    part(shoulder, ball(0.016), FACE, 0, -0.084, side * 0.006);
+    const upper = part(shoulder, segment(0.016, 0.0165, 0.012, 0.043), FUR, 0, 0, side * 0.004);
+    fur(upper, FUR, { ...coat(90), seed: 40 + side });
+    const fore = part(shoulder, segment(0.0125, 0.0158, 0.01, 0.036), FUR, 0, -0.043, side * 0.006);
+    fur(fore, FUR, { ...coat(90), seed: 50 + side });
+    mass(shoulder, [0.001, -0.086, side * 0.006], [0.012, 0.0115, 0.011], HIDE);
+    for (const z of [-0.006, 0, 0.006]) part(shoulder, spike(0.0018, 0.009, 5), DARK, 0.006, -0.098, side * 0.006 + z).rotation.x = Math.PI;
     return shoulder;
   });
   const held = part(arms[1], ball(SNOWBALL_RADIUS), SNOWBALL, 0, -0.1, 0.006);
-  const legs = [-1, 1].map((side) => {
-    part(body, capsule(0.018, 0.028), FUR, 0, 0.033, side * 0.022);
-    part(body, ball(0.019), FACE, 0.012, 0.01, side * 0.022).scale.y = 0.55;
-    return new THREE.Group();
-  });
+  held.userData.loose = true; // shown and hidden on its own
+  for (const side of [-1, 1]) {
+    const thigh = part(body, segment(0.018, 0.019, 0.013, 0.03), FUR, -0.002, 0.062, side * 0.022);
+    fur(thigh, FUR, { ...coat(80), seed: 60 + side });
+    const shin = part(body, segment(0.013, 0.015, 0.01, 0.022), FUR, 0, 0.033, side * 0.023);
+    fur(shin, FUR, { ...coat(60), seed: 70 + side });
+    mass(body, [0.01, 0.007, side * 0.023], [0.021, 0.0075, 0.0135], HIDE);
+    for (const z of [-0.007, 0, 0.007]) part(body, spike(0.002, 0.007, 5), DARK, 0.031, 0.005, side * 0.023 + z).rotation.z = -Math.PI / 2;
+  }
   body.userData = { arms, held };
-  return legs;
+  return [];
 }
 
 /** `place(object, x, y, depth)` puts something at a strip position, facing out from its wall. */
@@ -112,6 +158,7 @@ export function createAnimals(enemies, place) {
     holder.add(body);
     root.add(holder);
     const limbs = { wolf, bear, yeti }[e.type](body);
+    bake(body);
     const poof = Array.from({ length: 8 }, () => {
       const puff = part(holder, ball(0.014), POOF, 0, 0, 0);
       puff.visible = false;
@@ -146,7 +193,12 @@ export function createAnimals(enemies, place) {
         m.lastX = e.x;
         m.phase += dt * Math.min(20, speed * 110);
         const swing = speed > 0.01 ? Math.sin(m.phase) * 0.55 : 0;
-        m.limbs.forEach((leg, i) => { leg.rotation.z = i === 0 || i === 3 ? swing : -swing; });
+        m.limbs.forEach((leg, i) => {
+          leg.rotation.z = i === 0 || i === 3 ? swing : -swing;
+          // Fold the knee as the leg comes forwards.
+          const lift = speed > 0.01 ? Math.max(0, Math.cos(m.phase + (i === 0 || i === 3 ? 0 : Math.PI))) : 0;
+          leg.knee.rotation.z = -leg.bend * lift * 0.9;
+        });
 
         // Turn smoothly, swinging the head past the viewer.
         const facing = e.dir > 0 ? 0 : -Math.PI;

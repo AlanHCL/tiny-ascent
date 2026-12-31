@@ -1,56 +1,157 @@
 import * as THREE from 'three';
 import { DOOR_TIME, ATTACK_TIME } from './physics.js';
+import { mat, part, ball, box, rod, ring, spike, shaped, segment, bake } from './model.js';
 
-// A 15 cm mountaineer built from simple shapes: beanie, goggles, pack and ice axe.
+// A 15 cm alpinist with adult proportions: helmet, goggles, shell jacket, harness, crampons and ice axe.
 export const HEIGHT = 0.15;
 
-const mat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
-const SKIN = mat(0xe8b48c);
-const JACKET = mat(0xd62f2f);
-const TRIM = mat(0x23262e);
-const TROUSERS = mat(0x2e4057);
-const BOOTS = mat(0x3b2a1e);
-const WOOL = mat(0xf29f05);
-const SNOW = mat(0xf5f7fa);
-const PACK = mat(0x2f7d4f);
-const ROLL = mat(0x3f6fd1);
-const ROPE = mat(0xe9d8a6);
-const STEEL = mat(0xc9d1d9, { metalness: 0.6, roughness: 0.35 });
-const LENS = mat(0x2ad1c9, { metalness: 0.4, roughness: 0.2 });
-const EYE = mat(0x1b1b1b);
-
-function part(parent, geometry, material, x, y, z) {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, y, z);
-  parent.add(mesh);
-  return mesh;
-}
-const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 6, 16);
+const SKIN = mat(0xb9805c, { roughness: 0.65 });
+const BEARD = mat(0x2e2019, { roughness: 1 });
+const SHELL = mat(0xb03a26, { roughness: 0.6, emissive: 0x240906 });
+const PANEL = mat(0x23262c, { roughness: 0.65 });
+const TROUSERS = mat(0x2f3430);
+const LEATHER = mat(0x2a1e16, { roughness: 0.55 });
+const HELMET = mat(0xe08a1e, { roughness: 0.35, emissive: 0x2a1600 });
+const STRAP = mat(0x14161a);
+const WEB = mat(0xc98a2b);
+const PACK = mat(0x3d4a35);
+const PAD = mat(0x4a5560);
+const ROPE = mat(0x2f6f8f, { roughness: 0.6 });
+const STEEL = mat(0xaab4bd, { metalness: 0.75, roughness: 0.3 });
+const LENS = mat(0xd07a1e, { metalness: 0.85, roughness: 0.12, emissive: 0x2a1400 });
+const LAMP = mat(0xfff4d0, { emissive: 0x887a50 });
+const EYE = mat(0x1c1512, { roughness: 0.3 });
 
 /** A two-part arm or leg: returns the hip or shoulder, with .joint (knee or elbow) and .end. */
-function limb(parent, x, y, r, length, material, endMaterial, endGeometry, endZ = 0) {
-  const half = length / 2;
+function limb(parent, x, y, [upper, lower], [top, mid, bottom], material) {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, 0);
   parent.add(pivot);
-  part(pivot, capsule(r, half - r), material, 0, -half / 2, 0);
+  part(pivot, segment(top, top * 1.04, mid, upper), material);
   const joint = new THREE.Group();
-  joint.position.y = -half;
+  joint.position.y = -upper;
   pivot.add(joint);
-  part(joint, capsule(r * 0.9, half - r), material, 0, -half / 2, 0);
-  pivot.end = part(joint, endGeometry, endMaterial, 0, -half, endZ);
+  part(joint, segment(mid, mid * 1.12, bottom, lower), material);
+  const end = new THREE.Group();
+  end.position.y = -lower;
+  joint.add(end);
   pivot.joint = joint;
+  pivot.end = end;
   return pivot;
+}
+
+/** A mountaineering boot with a gaiter above it and crampon points underneath. */
+function boot(foot) {
+  part(foot, rod(0.0068, 0.016, 16), PANEL, 0, 0.009, 0);
+  part(foot, ring(0.0069, 0.0008), WEB, 0, 0.016, 0).rotation.x = Math.PI / 2;
+  part(foot, ball(0.0076, 18), LEATHER, 0, 0.001, 0).scale.set(1, 0.85, 1);
+  part(foot, ball(0.0072, 18), LEATHER, 0, -0.0012, 0.0085).scale.set(1, 0.68, 1.45);
+  part(foot, box(0.0155, 0.0024, 0.028), STRAP, 0, -0.0062, 0.005);
+  part(foot, box(0.0165, 0.001, 0.02), STEEL, 0, -0.0077, 0.006);
+  for (const x of [-0.0065, 0.0065]) {
+    for (const z of [-0.004, 0.004, 0.012]) part(foot, spike(0.0012, 0.004, 4), STEEL, x, -0.0095, z).rotation.x = Math.PI;
+    part(foot, spike(0.0012, 0.006, 4), STEEL, x * 0.7, -0.0068, 0.0205).rotation.x = Math.PI / 2;
+  }
+}
+
+function glove(hand) {
+  part(hand, rod(0.0047, 0.006, 12), STRAP, 0, 0.001, 0);
+  part(hand, ball(0.0052, 16), LEATHER, 0, -0.0048, 0.0004).scale.set(0.85, 1.2, 1.05);
+  for (let i = 0; i < 3; i++) part(hand, ball(0.0019, 8), LEATHER, 0, -0.0098, -0.0024 + i * 0.0026);
+  part(hand, ball(0.0022, 8), LEATHER, 0, -0.0052, 0.0052).scale.set(0.9, 1.5, 0.9);
+}
+
+/** Shell jacket, harness and racked gear. */
+function torso(body) {
+  const chest = part(body, shaped([
+    [0, 0.069], [0.0128, 0.071], [0.0135, 0.08], [0.0128, 0.087], [0.0158, 0.102], [0.0176, 0.113],
+    [0.0128, 0.121], [0.006, 0.125], [0, 0.126],
+  ]), SHELL);
+  chest.scale.set(1.08, 1, 0.78);
+  part(body, shaped([[0, 0.064], [0.012, 0.067], [0.0135, 0.075], [0.0125, 0.079], [0, 0.08]]), TROUSERS).scale.set(1.08, 1, 0.8);
+  part(body, box(0.0012, 0.04, 0.001), STRAP, 0, 0.099, 0.0135); // front zip
+  part(body, box(0.011, 0.0012, 0.001), STRAP, 0.007, 0.105, 0.0132).rotation.z = 0.25;
+  for (const side of [-1, 1]) {
+    part(body, ball(0.0078, 16), PANEL, side * 0.0172, 0.114, 0).scale.set(1.05, 0.9, 1);
+    part(body, ring(0.0122, 0.0018, Math.PI), STRAP, side * 0.0095, 0.104, 0).rotation.set(0, Math.PI / 2, 0);
+    part(body, ring(0.0062, 0.0013), WEB, side * 0.0075, 0.07, 0).rotation.x = Math.PI / 2; // leg loops
+    part(body, ring(0.0026, 0.0006), STEEL, side * 0.0125, 0.072, 0.0095);
+    part(body, rod(0.001, 0.01), STEEL, side * 0.0085, 0.069, 0.0112).rotation.z = side * 0.2; // ice screws
+  }
+  part(body, box(0.02, 0.002, 0.002), STRAP, 0, 0.104, 0.0138); // sternum strap
+  const belt = part(body, ring(0.0137, 0.0021), WEB, 0, 0.0785, 0);
+  belt.rotation.x = Math.PI / 2;
+  belt.scale.set(1.08, 0.82, 1);
+  part(body, box(0.006, 0.0042, 0.002), STEEL, 0, 0.0785, 0.0135);
+  // High collar and neck.
+  part(body, shaped([[0.0072, 0.119], [0.0082, 0.124], [0.0074, 0.13]]), SHELL);
+  part(body, rod(0.005, 0.01, 14), SKIN, 0, 0.128, 0);
+}
+
+function head(body) {
+  part(body, ball(0.0098, 32), SKIN, 0, 0.1385, 0).scale.set(0.95, 1.12, 1);
+  part(body, ball(0.0088, 24), BEARD, 0, 0.1335, 0.0022).scale.set(0.98, 0.72, 0.98);
+  part(body, box(0.0062, 0.0014, 0.001), BEARD, 0, 0.1357, 0.0104);
+  part(body, spike(0.0018, 0.0058, 10), SKIN, 0, 0.1383, 0.0103).rotation.x = 0.35;
+  for (const side of [-1, 1]) {
+    part(body, ball(0.0011, 8), EYE, side * 0.0034, 0.1402, 0.0093);
+    part(body, box(0.0038, 0.0009, 0.0012), BEARD, side * 0.0035, 0.1421, 0.0096).rotation.z = side * -0.12;
+    part(body, ball(0.0024, 10), SKIN, side * 0.0094, 0.1385, 0).scale.set(0.5, 1, 0.8);
+    part(body, rod(0.0005, 0.012, 6), STRAP, side * 0.0092, 0.1375, 0.001).rotation.z = side * 0.18; // chin strap
+    // Goggles, pushed up onto the helmet.
+    part(body, ball(0.0034, 14), LENS, side * 0.0039, 0.1475, 0.0103).scale.set(1.25, 0.82, 0.5);
+    part(body, ring(0.0036, 0.0007), STRAP, side * 0.0039, 0.1475, 0.0108).scale.set(1.2, 0.8, 1);
+  }
+  const shell = part(body, new THREE.SphereGeometry(0.0118, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.46), HELMET, 0, 0.1423, -0.0006);
+  shell.scale.set(1.02, 0.98, 1.08);
+  shell.rotation.x = -0.12;
+  part(body, ring(0.0119, 0.0009), STRAP, 0, 0.1436, -0.0006).rotation.x = Math.PI / 2 - 0.12;
+  for (const x of [-0.0045, 0, 0.0045]) part(body, box(0.0015, 0.0012, 0.009), STRAP, x, 0.1538 - Math.abs(x) * 0.18, -0.002);
+  part(body, box(0.0052, 0.0034, 0.0028), PANEL, 0, 0.1515, 0.0098).rotation.x = -0.5; // head torch
+  part(body, ball(0.0013, 8), LAMP, 0, 0.1516, 0.0116);
+}
+
+function backpack(body) {
+  const pack = new THREE.Group();
+  pack.position.set(0, 0.099, -0.021);
+  body.add(pack);
+  part(pack, shaped([[0, -0.022], [0.0125, -0.02], [0.0145, 0], [0.013, 0.02], [0.006, 0.027], [0, 0.028]]), PACK).scale.set(1.1, 1, 0.72);
+  part(pack, ball(0.0122, 20), PACK, 0, 0.021, -0.001).scale.set(1.15, 0.55, 0.85); // lid
+  part(pack, box(0.019, 0.019, 0.004), PANEL, 0, -0.008, -0.01);
+  part(pack, rod(0.0058, 0.036, 16), PAD, 0, -0.026, -0.001).rotation.z = Math.PI / 2; // sleeping mat
+  for (const x of [-0.008, 0.008]) {
+    part(pack, ring(0.0062, 0.0007), STRAP, x, -0.026, -0.001).rotation.y = Math.PI / 2;
+    part(pack, box(0.0016, 0.036, 0.001), STRAP, x, 0.006, -0.0112);
+    part(pack, box(0.003, 0.0026, 0.0016), STEEL, x, 0.012, -0.012);
+  }
+  for (let i = 0; i < 4; i++) part(pack, ring(0.0098 - i * 0.0004, 0.0012), ROPE, 0.0162 + i * 0.0006, -0.002 - i * 0.0012, 0).rotation.y = Math.PI / 2;
+  return pack;
+}
+
+/** A technical ice axe: curved pick, adze, spike and a taped grip. */
+function iceAxe() {
+  const axe = new THREE.Group();
+  part(axe, rod(0.0015, 0.056, 10), STEEL, 0, 0.001, 0);
+  part(axe, rod(0.002, 0.022, 10), STRAP, 0, -0.014, 0);
+  part(axe, spike(0.0016, 0.009, 8), STEEL, 0, -0.031, 0).rotation.x = Math.PI;
+  part(axe, box(0.0042, 0.0055, 0.008), PANEL, 0, 0.0305, 0);
+  for (let i = 0; i < 5; i++) { // the pick droops as it goes
+    part(axe, box(0.0016, 0.0042 - i * 0.0005, 0.0058), STEEL, 0, 0.0315 - i * i * 0.00055, 0.006 + i * 0.0048).rotation.x = i * 0.12;
+    if (i > 0 && i < 4) part(axe, spike(0.0008, 0.002, 4), STEEL, 0, 0.0285 - i * i * 0.00055, 0.006 + i * 0.0048).rotation.x = Math.PI;
+  }
+  part(axe, box(0.0085, 0.0016, 0.007), STEEL, 0, 0.0305, -0.0072).rotation.x = -0.35;
+  part(axe, ring(0.005, 0.0005), STRAP, 0, -0.022, 0.004).rotation.y = Math.PI / 2;
+  return axe;
 }
 
 /** A curved, double-surfaced paraglider wing with coloured cells. */
 function wing() {
-  const span = 30;
-  const chord = 8;
+  const span = 70;
+  const chord = 14;
   const geometry = new THREE.PlaneGeometry(1, 1, span, chord).toNonIndexed();
   const position = geometry.attributes.position;
   const colours = new Float32Array(position.count * 3);
-  const palette = [new THREE.Color(0xf2c14e), new THREE.Color(0x2f9e8f), new THREE.Color(0xf5f7fa)];
+  const palette = [new THREE.Color(0xc4621f), new THREE.Color(0x26323f), new THREE.Color(0xd9dde2)];
   for (let i = 0; i < position.count; i += 3) {
     // Colour each cell by where the middle of its triangle sits across the span.
     const middle = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3;
@@ -77,58 +178,32 @@ export function createCharacter() {
   const body = new THREE.Group(); // faces +z
   body.rotation.order = 'YXZ'; // so that leaning is always forwards
   root.add(body);
+  body.scale.set(1.14, 1, 1.14);
 
-  // Puffy jacket with a belt and collar.
-  part(body, capsule(0.0195, 0.02), JACKET, 0, 0.083, 0);
-  part(body, new THREE.CylinderGeometry(0.0197, 0.0197, 0.006, 14), TRIM, 0, 0.071, 0);
-  part(body, new THREE.TorusGeometry(0.013, 0.005, 8, 16), TRIM, 0, 0.108, 0).rotation.x = Math.PI / 2;
-
-  // Head, goggles and bobble hat.
-  part(body, new THREE.SphereGeometry(0.021, 28, 20), SKIN, 0, 0.126, 0);
-  part(body, new THREE.SphereGeometry(0.0228, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.4), WOOL, 0, 0.129, -0.001).rotation.x = -0.25;
-  part(body, new THREE.SphereGeometry(0.006, 10, 8), SNOW, 0, 0.155, -0.006);
-  for (const side of [-1, 1]) {
-    part(body, new THREE.SphereGeometry(0.0028, 8, 6), EYE, side * 0.0075, 0.125, 0.0198);
-    part(body, capsule(0.0036, 0.005), LENS, side * 0.0075, 0.138, 0.0184).rotation.set(-0.45, 0, Math.PI / 2);
-  }
-
-  part(body, new THREE.SphereGeometry(0.0034, 10, 8), SKIN, 0, 0.12, 0.021);
-  part(body, new THREE.TorusGeometry(0.0046, 0.0009, 6, 12, Math.PI), TRIM, 0, 0.1145, 0.0196).rotation.z = Math.PI;
-  part(body, new THREE.TorusGeometry(0.023, 0.0026, 8, 24), WOOL, 0, 0.1335, -0.001).rotation.x = Math.PI / 2 - 0.25;
-  for (const side of [-1, 1]) part(body, new THREE.TorusGeometry(0.0185, 0.0024, 6, 16, Math.PI), PACK, side * 0.012, 0.087, -0.002).rotation.set(0, Math.PI / 2, -Math.PI / 2);
-
-  // Backpack with a bedroll on top and a coil of rope on the side.
-  const pack = new THREE.Group();
-  pack.position.set(0, 0.087, -0.03);
-  body.add(pack);
-  part(pack, new THREE.BoxGeometry(0.038, 0.05, 0.024), PACK, 0, 0, 0);
-  part(pack, new THREE.BoxGeometry(0.03, 0.02, 0.006), TRIM, 0, -0.01, -0.0145);
-  part(pack, capsule(0.009, 0.03), ROLL, 0, 0.032, 0).rotation.z = Math.PI / 2;
-  part(pack, new THREE.TorusGeometry(0.012, 0.0032, 8, 18), ROPE, 0.022, -0.004, 0).rotation.y = Math.PI / 2;
-
-  const boot = new THREE.BoxGeometry(0.017, 0.014, 0.028);
-  const glove = new THREE.SphereGeometry(0.0082, 8, 6);
-  const legs = [-1, 1].map((s) => limb(body, s * 0.011, 0.062, 0.009, 0.056, TROUSERS, BOOTS, boot, 0.004));
-  const arms = [-1, 1].map((s) => limb(body, s * 0.027, 0.101, 0.0075, 0.046, JACKET, TRIM, glove));
+  torso(body);
+  head(body);
+  const pack = backpack(body);
+  const legs = [-1, 1].map((s) => limb(body, s * 0.0078, 0.0725, [0.032, 0.031], [0.0083, 0.0064, 0.0052], TROUSERS));
+  const arms = [-1, 1].map((s) => limb(body, s * 0.0205, 0.113, [0.025, 0.024], [0.0062, 0.0049, 0.0039], SHELL));
+  legs.forEach((leg) => {
+    boot(leg.end);
+    part(leg.joint, ball(0.0052, 14), PANEL, 0, -0.001, 0.0032).scale.set(1, 1.3, 0.7); // knee patch
+  });
+  arms.forEach((arm) => {
+    glove(arm.end);
+    part(arm.joint, ball(0.0046, 14), PANEL, 0, -0.001, -0.0022).scale.set(1, 1.3, 0.7); // elbow patch
+  });
 
   // The ice axe is in one hand on the move, and strapped to the pack while gliding.
-  function iceAxe() {
-    const axe = new THREE.Group();
-    part(axe, new THREE.CylinderGeometry(0.0022, 0.0022, 0.062, 8), BOOTS, 0, 0, 0);
-    part(axe, new THREE.ConeGeometry(0.0022, 0.01, 8), STEEL, 0, -0.036, 0).rotation.x = Math.PI;
-    part(axe, new THREE.BoxGeometry(0.005, 0.006, 0.012), STEEL, 0, 0.032, 0);
-    part(axe, new THREE.ConeGeometry(0.0035, 0.026, 6), STEEL, 0, 0.0295, 0.018).rotation.x = Math.PI / 2 + 0.25;
-    part(axe, new THREE.BoxGeometry(0.009, 0.004, 0.012), STEEL, 0, 0.031, -0.011);
-    return axe;
-  }
   const heldAxe = iceAxe();
-  heldAxe.position.set(0, 0, 0.012);
+  heldAxe.position.set(0, -0.006, 0.01);
   heldAxe.rotation.x = 1.25; // shaft forwards, pick down
   arms[0].end.add(heldAxe);
   const stowedAxe = iceAxe();
-  stowedAxe.position.set(-0.012, 0.004, -0.017);
+  stowedAxe.position.set(-0.012, 0.004, -0.013);
   stowedAxe.rotation.set(0, Math.PI / 2, 0.35);
   pack.add(stowedAxe);
+  bake(body);
 
   const glider = new THREE.Group();
   glider.position.y = 0.09;

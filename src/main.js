@@ -17,7 +17,7 @@ import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '16'; // shown on screen; raise it with each release
+const VERSION = '17'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
