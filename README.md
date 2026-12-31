@@ -1,1 +1,59 @@
-# tiny-ascent
+# Tiny Ascent
+
+A mixed reality climbing game for Meta Quest 3, built with WebXR and Three.js.
+A 15 cm climber works up one of your real walls: run and jump between platforms,
+take doorways to matching doorways, and paraglide down when you fall.
+
+This is a first prototype. It has been tested with an emulator, not yet on a headset.
+
+## Play
+
+WebXR needs the page to be served over HTTPS (or from `localhost`).
+There is no build step: host the folder as it is.
+
+On a desktop, without a headset:
+
+```bash
+npm start
+```
+
+Then open http://localhost:8080. It shows a pretend room.
+
+On the Quest 3:
+
+1. Run Space Setup (Settings, Physical Space) and check your walls. Mark windows,
+   doors, pictures, screens and tables so the level can use them.
+2. Open the hosted page in the Quest browser and press **Start in my room**.
+3. Aim at a wall and pull the trigger.
+
+## Controls
+
+| Action | Quest controllers | Keyboard | Gamepad |
+|---|---|---|---|
+| Run / steer the glider | Thumbstick | Arrows or A, D | Left stick or D-pad |
+| Jump (hold for higher) | A or X | Space | A |
+| Enter a door | Thumbstick up | Up or W | Stick up |
+| Restart | B | R | Start |
+| Change wall | Y | | |
+| New level | | N | Y |
+
+Gamepads are read in the desktop preview. In the headset, use the Quest controllers.
+Press C on desktop to make the camera follow the climber.
+Add `?seed=7` to the address for a different level.
+
+## How the level is built
+
+- `src/room.js` turns the scanned planes into one wall: its size, areas to keep
+  clear, and furniture tops that act as ledges.
+- `src/level.js` lays a route to the top where every jump is in reach, adds door
+  pairs, then scatters side platforms.
+- `src/physics.js` handles running, jumping, doors and gliding.
+
+`npm test` has a bot play the generated routes with the real physics.
+
+## Not done yet
+
+- One wall at a time: doors do not link different walls.
+- Real objects do not hide the climber, and the glider does not collide with the room mesh.
+- No sound.
+- The level is not anchored: recentring the headset asks you to pick the wall again.

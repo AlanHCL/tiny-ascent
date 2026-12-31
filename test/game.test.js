@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateLevel, STEP } from '../src/level.js';
+import { createPlayer, stepPlayer } from '../src/physics.js';
+import { DEMO_PLANES, wallFrame, wallFeatures } from '../src/room.js';
+
+const DT = 1 / 120;
+const idle = { move: 0, jump: false, jumpPressed: false, up: false };
+
+function demoWall() {
+  const frame = wallFrame(DEMO_PLANES[0], [0, 1.5, 0]);
+  return { frame, ...wallFeatures(frame, DEMO_PLANES) };
+}
+
+function run(player, level, input, until, limit = 12) {
+  for (let t = 0; t < limit; t += DT) {
+    stepPlayer(player, typeof input === 'function' ? input(t) : input, level, DT);
+    if (until()) return true;
+  }
+  return false;
+}
+
+const walkTo = (player, level, x) =>
+  run(player, level, () => ({ ...idle, move: Math.abs(x - player.x) < 0.004 ? 0 : Math.sign(x - player.x) }),
+    () => Math.abs(x - player.x) < 0.004);
+
+/** Plays the generated route using the real physics. */
+function climb(level) {
+  const player = createPlayer(level);
+  for (const [i, leg] of level.path.entries()) {
+    const from = level.platforms[leg.from];
+    const to = level.platforms[leg.to];
+    if (leg.type === 'door') {
+      assert.ok(walkTo(player, level, level.doors[leg.door].x), `leg ${i}: walk to door`);
+      stepPlayer(player, idle, level, DT);
+      assert.ok(run(player, level, { ...idle, up: true }, () => !player.door), `leg ${i}: door`);
+    } else {
+      const dir = to.x0 + to.x1 > from.x0 + from.x1 ? 1 : -1;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const takeoff = from.kind === 'floor'
+        ? (to.x0 + to.x1) / 2
+        : clamp(dir > 0 ? to.x0 - 0.07 : to.x1 + 0.07, from.x0, from.x1);
+      const landing = from.kind === 'floor' ? takeoff : dir > 0 ? to.x0 + 0.05 : to.x1 - 0.05;
+      assert.ok(walkTo(player, level, takeoff), `leg ${i}: walk to take-off`);
+      run(player, level, (t) => ({
+        move: Math.abs(landing - player.x) < 0.004 ? 0 : Math.sign(landing - player.x),
+        jump: true, jumpPressed: t === 0, up: false,
+      }), () => player.grounded && player.platform === to.id, 1.5);
+    }
+    assert.equal(player.platform, to.id, `leg ${i} (${leg.type}) should end on platform ${to.id}`);
+    assert.ok(player.grounded);
+  }
+  walkTo(player, level, level.goal.x);
+  return player;
+}
+
+test('the scan becomes a wall with keep-clear areas and a furniture ledge', () => {
+  const { frame, keepouts, ledges } = demoWall();
+  assert.equal(Math.round(frame.width * 100), 300);
+  assert.equal(frame.height, 2.4);
+  assert.deepEqual(frame.right.map((v) => v + 0), [1, 0, 0]);
+  assert.deepEqual(keepouts.map((k) => k.label), ['window', 'wall art']);
+  assert.equal(ledges.length, 1);
+  assert.equal(ledges[0].y, 0.55);
+});
+
+test('a wall faces the player whichever way the scan reports its normal', () => {
+  const flipped = { ...DEMO_PLANES[0], normal: [0, 0, -1] };
+  assert.deepEqual(wallFrame(flipped, [0, 1.5, 0]), wallFrame(DEMO_PLANES[0], [0, 1.5, 0]));
+});
+
+test('the demo wall can be climbed to the top on many seeds', () => {
+  const wall = demoWall();
+  for (let seed = 1; seed <= 200; seed++) {
+    const level = generateLevel({ ...wall.frame, keepouts: wall.keepouts, ledges: wall.ledges, seed });
+    assert.ok(level.goal.y > 2.4 - 0.25 - 2 * STEP, `seed ${seed}: goal only ${level.goal.y}`);
+    assert.ok(level.doors.length >= 2, `seed ${seed}: no doors`);
+    assert.ok(climb(level).won, `seed ${seed}: not won`);
+  }
+});
+
+test('other wall sizes can be climbed too', () => {
+  for (const [width, height] of [[0.8, 1.0], [1.2, 2.4], [2, 2.2], [5, 3]]) {
+    for (let seed = 1; seed <= 40; seed++) {
+      assert.ok(climb(generateLevel({ width, height, seed })).won, `${width}x${height} seed ${seed}`);
+    }
+  }
+});
+
+test('platforms stay off windows and pictures', () => {
+  const { frame, keepouts, ledges } = demoWall();
+  for (let seed = 1; seed <= 100; seed++) {
+    const level = generateLevel({ ...frame, keepouts, ledges, seed });
+    for (const p of level.platforms.filter((p) => p.kind === 'path' || p.kind === 'extra')) {
+      for (const k of keepouts) {
+        assert.ok(!(p.x0 < k.x1 && p.x1 > k.x0 && p.y > k.y0 && p.y < k.y1), `seed ${seed}`);
+      }
+    }
+  }
+});
+
+test('falling opens the paraglider and lands gently', () => {
+  const level = {
+    width: 2, goal: { platform: 1, x: 0.2, y: 1 }, doors: [],
+    platforms: [{ id: 0, x0: 0, x1: 2, y: 0 }, { id: 1, x0: 0.1, x1: 0.3, y: 1 }],
+  };
+  const player = { ...createPlayer(level), x: 0.25, y: 1, takeoffY: 1, platform: 1 };
+  assert.ok(run(player, level, { ...idle, move: 1 }, () => player.gliding));
+  let fastest = 0;
+  let seconds = 0;
+  assert.ok(run(player, level, idle, () => {
+    seconds += DT;
+    if (seconds > 0.5) fastest = Math.max(fastest, -player.vy);
+    return player.grounded;
+  }));
+  assert.equal(player.y, 0);
+  assert.equal(player.gliding, false);
+  assert.ok(seconds > 3, `took ${seconds}s`);
+  assert.ok(fastest < 0.25, `fell at ${fastest} m/s`);
+});
