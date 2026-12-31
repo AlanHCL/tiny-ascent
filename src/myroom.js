@@ -45,17 +45,65 @@ export function createRoomPanel({ isShowing, onChange }) {
     $('saved-show').textContent = isShowing() ? 'Show the pretend room' : 'Play in my room';
     $('saved-link').hidden = $('saved-file').hidden = !room;
     $('saved-walls').replaceChildren(...walls.map((wall, i) => {
-      const label = document.createElement('label');
-      label.className = 'button';
-      label.textContent = `${photoFor(wall.key) ? '✓ ' : ''}Photo of wall ${i + 1} (${wall.width.toFixed(1)} × ${wall.height.toFixed(1)} m${i ? '' : ', start'})`;
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-      input.hidden = true;
-      input.addEventListener('change', () => input.files[0] && crop(input.files[0], wall));
-      label.appendChild(input);
-      return label;
+      const button = document.createElement('button');
+      button.textContent = `${photoFor(wall.key) ? '✓ ' : ''}Photo of wall ${i + 1} (${wall.width.toFixed(1)} × ${wall.height.toFixed(1)} m${i ? '' : ', start'})`;
+      button.addEventListener('click', () => takePhoto(wall));
+      return button;
     }));
+  }
+
+  let stream = null;
+  let wanted = 0; // ignores a camera that arrives after the sheet has been closed
+
+  function stopCamera() {
+    wanted++;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    $('camera').hidden = true;
+  }
+
+  /** Asks for the camera and shows what it sees; the photo library is always offered too. */
+  async function takePhoto(wall) {
+    stopCamera();
+    const request = wanted;
+    const video = $('camera-view');
+    const message = (text) => { $('camera-note').textContent = text; };
+    $('camera').hidden = false;
+    $('camera-take').disabled = true;
+    message('Allow camera access to take the photo here.');
+    $('camera-cancel').onclick = stopCamera;
+    $('camera-file').onchange = (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      stopCamera();
+      crop(file, wall);
+    };
+    $('camera-take').onclick = () => {
+      const shot = document.createElement('canvas');
+      shot.width = video.videoWidth;
+      shot.height = video.videoHeight;
+      shot.getContext('2d').drawImage(video, 0, 0);
+      stopCamera();
+      shot.toBlob((blob) => crop(blob, wall), 'image/jpeg', 0.92);
+    };
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+        audio: false,
+      });
+      if (request !== wanted) return camera.getTracks().forEach((track) => track.stop());
+      stream = camera;
+      video.srcObject = camera;
+      await video.play();
+      $('camera-take').disabled = false;
+      message('Fit the whole wall in the picture.');
+    } catch (e) {
+      if (request !== wanted) return;
+      message(e.name === 'NotAllowedError'
+        ? 'Camera access was refused. Allow it in your browser settings, or choose a photo.'
+        : 'No camera available here. Choose a photo instead.');
+    }
   }
 
   /** Lets the player drag four handles to the corners of the wall in their photo. */
@@ -134,7 +182,7 @@ export function createRoomPanel({ isShowing, onChange }) {
 
   const open = () => { panel.hidden = false; note(''); refresh(); };
   $('room').addEventListener('click', open);
-  $('saved-close').addEventListener('click', () => { panel.hidden = true; });
+  $('saved-close').addEventListener('click', () => { stopCamera(); panel.hidden = true; });
   $('saved-show').addEventListener('click', () => {
     onChange(!isShowing());
     panel.hidden = true;

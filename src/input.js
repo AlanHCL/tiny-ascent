@@ -44,7 +44,7 @@ document.getElementById('run')?.addEventListener('click', (e) => {
 
 // A thumbstick used as a scroll wheel by the browser also moves the climber.
 addEventListener('wheel', (e) => {
-  if (e.target.closest?.('#saved, #crop')) return; // let the panels scroll
+  if (e.target.closest?.('#saved, #camera, #crop')) return; // let the panels scroll
   e.preventDefault();
   wheel = { x: e.deltaX, y: e.deltaY, until: performance.now() + 160 };
 }, { passive: false });
@@ -54,7 +54,7 @@ function has(code) {
   return keys.has(code) || Boolean(state && (state.down || performance.now() < state.until));
 }
 
-const last = { jump: false, restart: false, repick: false, newLevel: false, select: false, music: false, attack: false };
+const last = { jump: false, restart: false, newLevel: false, select: false, music: false, attack: false, menu: false, navUp: false, navDown: false };
 
 export function readInput(session) {
   const held = {
@@ -65,7 +65,9 @@ export function readInput(session) {
     jump: has('Space'),
     attack: has('KeyF') || has('KeyJ'),
     restart: has('KeyR'),
-    repick: false,
+    menu: false,
+    navUp: false,
+    navDown: false,
     newLevel: has('KeyN'),
     select: false,
     music: false, // the M key is handled in main.js
@@ -85,18 +87,26 @@ export function readInput(session) {
   const pressed = (pad, i) => Boolean(pad.buttons[i]?.pressed);
 
   if (session) {
-    // xr-standard layout: 0 trigger, 1 grip, 3 stick click, 4 A/X, 5 B/Y, axes 2 and 3 are the stick.
+    // xr-standard layout: 0 trigger, 1 grip, 3 stick click, 4 A/X, 5 B/Y, 7 the left menu button.
+    // Axes 2 and 3 are the stick. Pushing it up does nothing in play, as that happens by accident.
     for (const source of session.inputSources) {
       const pad = source.gamepad;
       if (!pad) continue;
-      addStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+      const x = pad.axes[2] ?? 0;
+      const y = pad.axes[3] ?? 0;
+      if (Math.abs(x) > 0.2 && Math.abs(x) > Math.abs(held.move)) held.move = x;
+      if (Math.abs(y) > Math.abs(x)) {
+        held.navUp ||= y < -0.6;
+        held.navDown ||= y > 0.6;
+        held.down ||= y > 0.85; // a firm pull, to avoid accidents
+      }
       held.jump ||= pressed(pad, 4);
-      held.select ||= pressed(pad, 0);
-      held.music ||= pressed(pad, 3);
       held.attack ||= pressed(pad, 0); // trigger
       held.run ||= pressed(pad, 1); // grip
-      if (source.handedness === 'left') held.repick ||= pressed(pad, 5);
-      else held.restart ||= pressed(pad, 5);
+      held.select ||= pressed(pad, 0);
+      held.music ||= pressed(pad, 3);
+      if (source.handedness === 'left') held.menu ||= pressed(pad, 7) || pressed(pad, 5); // menu, or Y
+      else held.up ||= pressed(pad, 5); // B goes through a cave
     }
   } else {
     for (const pad of navigator.getGamepads?.() ?? []) {

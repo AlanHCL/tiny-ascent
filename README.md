@@ -27,7 +27,7 @@ On the Quest 3:
 3. Aim at a wall and pull the trigger.
 
 If the outlines do not match your walls, press **A** on the wall screen to scan
-again (press **Y** during play to get back to that screen). The headset allows
+again (choose **Choose a wall or rescan** in the menu to get back to that screen). The headset allows
 this once each time you start AR. If it is still wrong, clear and redo the scan
 in Settings, Physical Space.
 
@@ -44,10 +44,10 @@ and other surfaces the headset is reporting.
 | Run (hold) | Grip | Shift | Right bumper or trigger |
 | Swing the ice axe | Trigger | F or J | X |
 | Jump (hold for higher) | A or X | Space | A |
-| Enter a door | Thumbstick up | Up or W | Stick up |
+| Enter a cave | B | Up or W | Stick up |
 | Drop off a ledge | Pull the thumbstick down | Down or S | D-pad down |
-| Restart | B | R | Start |
-| Change wall or rescan | Y (then A to scan) | | |
+| Restart | In the menu | R | Start |
+| Options menu | Left menu button or Y | | | |
 | New level | | N | Y |
 | Music on or off | Press a thumbstick in | M | |
 
@@ -66,7 +66,7 @@ controller buttons or sticks to an ordinary web page.
 ## All round the room
 
 By default the climb stays on one wall. Turn on **all round** to make the route
-travel right round the room: press **B** on the "Choose a wall" screen (the
+travel right round the room: press **B** on the "Choose a wall" screen (or use the menu) (the
 highlighted walls are the ones it will use), or the **Walls** button on the web
 page, or add `?walls=all` to the address. It starts on the wall you choose and
 goes to the right, so it needs a scan where the walls meet at the corners.
@@ -77,12 +77,21 @@ goes to the right, so it needs a scan where the walls meet at the corners.
    in that browser, and the web page then shows your room when you leave AR.
 2. To use a phone, open **Saved room**, then **Copy room link** (or **Save room
    file**) and open it on the phone.
-3. On the phone, add a photo of each wall and drag the four dots to the wall's
+3. On the phone, tap a wall, allow the camera (or choose a photo you already
+   have), and drag the four dots to the wall's
    corners. The photo is straightened to fit that wall.
 
 The headset scan holds shapes only. The room link and file contain your room's
 measurements, so share them only with people you are happy to see them. Photos
 stay in the browser where you added them.
+
+## The options menu
+
+In AR, press the left **menu** button, or **Y** if the headset keeps that button
+for itself. The game pauses. Point and pull the trigger, or move with the stick
+and press A, to carry on, restart, choose a wall or rescan, switch between one
+wall and all round, turn music on or off, or leave AR. To go back into AR, press
+**Start in my room** on the web page.
 
 ## Animals
 

@@ -13,7 +13,9 @@
     .sheet[hidden] { display: none; }
     .sheet .button, .sheet button { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 8px auto; }
     .button { font: 600 16px system-ui, sans-serif; padding: 12px 18px; border-radius: 8px; background: #ffd23f; color: #111; cursor: pointer; }
-    #crop { z-index: 3; }
+    #camera, #crop { z-index: 3; }
+    #camera-view { display: block; width: 100%; max-height: 55vh; margin: 0 auto; background: #000; }
+    button:disabled { opacity: 0.45; }
     #crop-canvas { max-width: 100%; max-height: 62vh; margin: 0 auto; touch-action: none; }
     h1 { margin: 0 0 8px; font-size: 20px; }
     button { font: 600 16px system-ui, sans-serif; padding: 10px 18px; border: 0; border-radius: 8px; background: #ffd23f; cursor: pointer; margin-right: 6px; }
@@ -64,6 +66,13 @@
     <label class="button">Load room file<input id="saved-load" type="file" accept=".json,application/json" hidden></label>
     <button id="saved-close">Close</button>
     <p id="saved-note" role="status"></p>
+  </section>
+  <section id="camera" class="sheet" hidden>
+    <video id="camera-view" playsinline muted></video>
+    <p id="camera-note" role="status"></p>
+    <button id="camera-take">Take photo</button>
+    <label class="button">Choose from photos<input id="camera-file" type="file" accept="image/*" hidden></label>
+    <button id="camera-cancel">Cancel</button>
   </section>
   <section id="crop" class="sheet" hidden>
     <p>Drag the four dots to the corners of the wall.</p>

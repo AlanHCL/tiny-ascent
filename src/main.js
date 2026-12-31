@@ -12,9 +12,10 @@ import { createAnimals } from './animals.js';
 import { packRoom, savedWalls } from './saved.js';
 import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone } from './myroom.js';
 import { createRoomView } from './roomview.js';
+import { createMenu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '10'; // shown on screen; raise it with each release
+const VERSION = '11'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -251,6 +252,8 @@ for (const c of [controller, controller2]) {
 controller.add(pointer);
 
 let session = null;
+const menu = createMenu();
+scene.add(menu.object);
 let pickStarted = 0;
 let captureAsked = false;
 let scanNote = '';
@@ -275,6 +278,7 @@ function scanRoom() {
 }
 
 function startPicking() {
+  closeMenu();
   mode = 'picking';
   scanNote = '';
   pickStarted = performance.now();
@@ -368,7 +372,11 @@ function updatePicking(xrFrame, input) {
   prompt.position.copy(head).addScaledVector(forward, 1);
   prompt.lookAt(head);
   prompt.position.y -= 0.15;
-  if (input.restartPressed || input.repickPressed) allAround = !allAround;
+  // B switches between one wall and all round; the menu button still opens the menu.
+  if (input.upPressed) {
+    allAround = !allAround;
+    showWalls();
+  }
 
   const message = fallback ? 'No scanned wall found\nAim at the outline and pull the trigger'
     : walls.length ? 'Choose a wall\nAim at it and pull the trigger'
@@ -388,6 +396,60 @@ function updatePicking(xrFrame, input) {
     pointer.visible = false;
     prompt.visible = false;
   }
+}
+
+function headPose() {
+  const matrix = renderer.xr.getCamera().matrixWorld;
+  return {
+    head: new THREE.Vector3().setFromMatrixPosition(matrix),
+    forward: new THREE.Vector3(0, 0, -1).transformDirection(matrix),
+  };
+}
+
+function closeMenu() {
+  menu.close();
+  pointer.visible = mode === 'picking';
+}
+
+/** The options, opened with the menu button (or Y). The game waits while it is up. */
+function openMenu() {
+  const { head, forward } = headPose();
+  const then = (action) => () => {
+    closeMenu();
+    action();
+  };
+  const items = [{ label: 'Carry on', run: closeMenu }];
+  if (mode === 'playing') {
+    items.push(
+      { label: 'Restart the climb', run: then(restart) },
+      { label: 'Choose a wall or rescan', run: then(startPicking) },
+    );
+  }
+  items.push(
+    {
+      label: `Walls: ${allAround ? 'all round' : 'one'} (change)`,
+      run: then(() => {
+        allAround = !allAround;
+        showWalls();
+        if (mode === 'playing') placeWall(chosen.first, chosen.others, chosen.planes);
+      }),
+    },
+    { label: `Music: ${music.on ? 'on' : 'off'} (change)`, run: then(() => { music.toggle(); showMusic(); }) },
+    { label: 'Leave AR', run: then(() => session.end()) },
+  );
+  menu.show('Tiny Ascent', items, head, forward);
+  pointer.visible = true;
+}
+
+function updateMenu(input) {
+  if (input.menuPressed) return closeMenu();
+  if (input.navUpPressed) menu.step(-1);
+  if (input.navDownPressed) menu.step(1);
+  const from = new THREE.Vector3().setFromMatrixPosition(activeController.matrixWorld);
+  const dir = new THREE.Vector3(0, 0, -1).transformDirection(activeController.matrixWorld);
+  const distance = menu.point(from, dir);
+  pointer.scale.z = distance ?? 2;
+  if (input.selectPressed || input.jumpPressed) menu.choose();
 }
 
 async function enterAR() {
@@ -410,6 +472,7 @@ async function enterAR() {
   session.addEventListener('end', () => {
     session = null;
     mode = 'preview';
+    menu.close();
     stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
     showPreview();
@@ -485,10 +548,17 @@ renderer.setAnimationLoop((now, xrFrame) => {
   if (input.musicPressed) { music.toggle(); showMusic(); }
   music.update();
 
-  if (mode === 'picking') {
+  if (session && input.menuPressed && !menu.open) openMenu();
+  else if (menu.open) {
+    updateMenu(input);
+    input.menuUsed = true;
+  }
+
+  if (menu.open || input.menuUsed) {
+    jumpQueued = attackQueued = false; // the game is paused
+  } else if (mode === 'picking') {
     if (xrFrame) updatePicking(xrFrame, input);
   } else {
-    if (input.repickPressed && session) startPicking();
     if (input.newLevelPressed) {
       seed++;
       newLevel();
@@ -512,10 +582,10 @@ renderer.setAnimationLoop((now, xrFrame) => {
     lightWall(place(character.root, player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.47 * inDoor)));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move, up: door  A: jump\nGrip: run  Trigger: axe  B: restart  Y: walls'
+    const controls = session ? 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Menu or Y: options'
       : 'Arrows: move, up: door, down: drop  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
     sign.setText(player.won
-      ? `You reached the top!\n${session ? 'B: play again' : 'R: play again   N: new level'}`
+      ? `You reached the top!\n${session ? 'Menu or Y: play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
         ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}\n${controls}`);
   }
