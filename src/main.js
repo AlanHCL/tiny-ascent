@@ -9,9 +9,12 @@ import { readInput } from './input.js';
 import { createMusic } from './music.js';
 import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
+import { packRoom, savedWalls } from './saved.js';
+import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone } from './myroom.js';
+import { createRoomView } from './roomview.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '9'; // shown on screen; raise it with each release
+const VERSION = '10'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -209,8 +212,10 @@ function updatePreviewCamera(dt) {
   } else {
     // Far enough back to fit the whole wall whatever the window shape.
     const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    target.set(0, 1.22, -1.5);
-    wanted.set(0, 1.22, -1.5 + Math.max(1.52 / half, 2.15 / (half * camera.aspect)));
+    const { origin, right, normal, width, height } = strip.frames[0];
+    const fit = Math.max((height / 2 + 0.32) / half, (width / 2 + 0.65) / (half * camera.aspect));
+    target.set(origin[0] + (right[0] * width) / 2, height / 2 + 0.02, origin[2] + (right[2] * width) / 2);
+    wanted.copy(target).addScaledVector(new THREE.Vector3(...normal), fit);
   }
   focus.lerp(target, Math.min(1, dt * 4));
   eye.lerp(wanted, Math.min(1, dt * 4));
@@ -319,10 +324,15 @@ function updatePicking(xrFrame, input) {
   const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
   const planes = readPlanes(xrFrame);
   const surfaces = planes.filter((p) => p.label === 'wall');
-  const walls = surfaces.map((p) => wallFrame(p, head.toArray())).filter(Boolean);
+  const framed = (p, minWidth) => {
+    const f = wallFrame(p, head.toArray(), minWidth);
+    if (f) f.plane = p;
+    return f;
+  };
+  const walls = surfaces.map((p) => framed(p)).filter(Boolean);
   // Narrower stretches cannot be chosen, but a route round the room can cross them.
   const joinable = walls.concat(surfaces.filter((p) => !wallFrame(p, head.toArray()))
-    .map((p) => wallFrame(p, head.toArray(), 0.25)).filter(Boolean));
+    .map((p) => framed(p, 0.25)).filter(Boolean));
   const waited = performance.now() - pickStarted;
 
   // With no scan yet, ask the headset to run Space Setup (allowed once per session).
@@ -369,6 +379,9 @@ function updatePicking(xrFrame, input) {
 
   if (input.selectPressed && aimed) {
     placeWall(aimed.wall, joinable, planes);
+    // Keep the scan so this room can be played on the web page too.
+    const scanned = aimed.wall.plane && packRoom(planes, head.toArray(), aimed.wall.plane);
+    if (scanned && saveRoom(scanned)) showMine = true;
     mode = 'playing';
     stage.visible = true;
     picker.visible = false;
@@ -391,6 +404,7 @@ async function enterAR() {
     return;
   }
   demoRoom.visible = demoSides.visible = false;
+  if (roomView) roomView.visible = false;
   captureAsked = false;
   startPicking();
   session.addEventListener('end', () => {
@@ -398,15 +412,31 @@ async function enterAR() {
     mode = 'preview';
     stage.visible = true;
     picker.visible = prompt.visible = pointer.visible = false;
-    placeDemoWall();
+    showPreview();
   });
   // Recentring the headset moves the origin, so the wall has to be chosen again.
   renderer.xr.getReferenceSpace()?.addEventListener('reset', startPicking);
 }
 
-function placeDemoWall() {
-  demoRoom.visible = true;
-  demoSides.visible = allAround;
+let showMine = false; // play in the saved room rather than the pretend one
+let roomView = null;
+
+function showPreview() {
+  const saved = showMine ? loadRoom() : null;
+  if (roomView) {
+    scene.remove(roomView);
+    roomView.dispose();
+    roomView = null;
+  }
+  demoRoom.visible = !saved;
+  demoSides.visible = !saved && allAround;
+  if (saved) {
+    roomView = createRoomView(saved, photoFor);
+    scene.add(roomView);
+    const walls = savedWalls(saved);
+    placeWall(walls[0], walls, saved.planes);
+    return;
+  }
   const planes = allAround ? DEMO_ROOM : DEMO_PLANES;
   const frames = planes.filter((p) => p.label === 'wall').map((p) => wallFrame(p, [0, 1.5, 0]));
   placeWall(frames[0], frames, planes);
@@ -417,7 +447,15 @@ showWalls();
 $('walls').addEventListener('click', () => {
   allAround = !allAround;
   showWalls();
-  if (!session) placeDemoWall();
+  if (!session) showPreview();
+});
+
+const panel = createRoomPanel({
+  isShowing: () => showMine,
+  onChange: (mine) => {
+    showMine = mine;
+    if (!session) showPreview();
+  },
 });
 
 navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
@@ -428,7 +466,11 @@ navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
 
 // ---------- loop ----------
 
-placeDemoWall();
+const fromLink = takeRoomFromLink();
+showMine = Boolean(loadRoom());
+showPreview();
+// On a phone, a room without photos asks for them straight away.
+if (showMine && isPhone() && (fromLink || !savedWalls(loadRoom()).some((w) => photoFor(w.key)))) panel.open();
 
 const FIXED = 1 / 120;
 let previous = null;

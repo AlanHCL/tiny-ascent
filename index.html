@@ -7,7 +7,14 @@
   <style>
     html, body { margin: 0; overflow: hidden; background: #1c2230; font-family: system-ui, sans-serif; }
     canvas { display: block; }
-    header { position: fixed; top: 12px; left: 12px; color: #fff; }
+    header { position: fixed; top: 12px; left: 12px; right: 12px; color: #fff; pointer-events: none; }
+    header button { pointer-events: auto; margin-bottom: 6px; }
+    .sheet { position: fixed; inset: 0; z-index: 2; overflow: auto; padding: 16px; background: rgba(18, 22, 31, 0.96); color: #fff; text-align: center; }
+    .sheet[hidden] { display: none; }
+    .sheet .button, .sheet button { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 8px auto; }
+    .button { font: 600 16px system-ui, sans-serif; padding: 12px 18px; border-radius: 8px; background: #ffd23f; color: #111; cursor: pointer; }
+    #crop { z-index: 3; }
+    #crop-canvas { max-width: 100%; max-height: 62vh; margin: 0 auto; touch-action: none; }
     h1 { margin: 0 0 8px; font-size: 20px; }
     button { font: 600 16px system-ui, sans-serif; padding: 10px 18px; border: 0; border-radius: 8px; background: #ffd23f; cursor: pointer; margin-right: 6px; }
     .pad { position: fixed; bottom: 10px; display: grid; gap: 4px; }
@@ -26,6 +33,7 @@
     <button id="enter" hidden>Start in my room</button>
     <button id="music">Music: on</button>
     <button id="walls">Walls: one</button>
+    <button id="room">Saved room</button>
     <button id="refresh">Clear cache and reload</button>
     <div id="status"></div>
     <div id="version"></div>
@@ -46,6 +54,23 @@
     <button id="run" aria-label="Run" aria-pressed="false">&#187;</button>
     <button data-keys="KeyR" aria-label="Restart">&#8635;</button>
   </nav>
+  <section id="saved" class="sheet" hidden>
+    <h2>Saved room</h2>
+    <p id="saved-intro"></p>
+    <div id="saved-walls"></div>
+    <button id="saved-show"></button>
+    <button id="saved-link">Copy room link</button>
+    <button id="saved-file">Save room file</button>
+    <label class="button">Load room file<input id="saved-load" type="file" accept=".json,application/json" hidden></label>
+    <button id="saved-close">Close</button>
+    <p id="saved-note" role="status"></p>
+  </section>
+  <section id="crop" class="sheet" hidden>
+    <p>Drag the four dots to the corners of the wall.</p>
+    <canvas id="crop-canvas"></canvas>
+    <button id="crop-use">Use this photo</button>
+    <button id="crop-cancel">Cancel</button>
+  </section>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

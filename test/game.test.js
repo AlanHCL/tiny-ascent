@@ -4,6 +4,8 @@ import { generateLevel, STEP } from '../src/level.js';
 import { createPlayer, stepPlayer } from '../src/physics.js';
 import { createEnemies, stepEnemies, KINDS, THROW_EVERY } from '../src/enemies.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame, wallFeatures } from '../src/room.js';
+import { packRoom, checkRoom, toCode, fromCode, savedWalls } from '../src/saved.js';
+import { quadMapper } from '../src/photo.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from '../src/strip.js';
 
 const DT = 1 / 120;
@@ -281,6 +283,34 @@ test('the route goes all round the room and can be climbed', () => {
     for (const d of level.doors) assert.ok(strip.seams.every((s) => Math.abs(d.x - s) > 0.08), `seed ${seed}: cave on a corner`);
     assert.ok(climb(level).won, `seed ${seed}: not won`);
   }
+});
+
+test('a scanned room survives being saved and shared', () => {
+  const room = packRoom(DEMO_ROOM, [0, 1.5, 0], DEMO_ROOM[0]);
+  const loaded = fromCode(toCode(room));
+  assert.deepEqual(loaded, room);
+  const walls = savedWalls(loaded);
+  assert.equal(walls.length, 4);
+  assert.equal(new Set(walls.map((w) => w.key)).size, 4);
+  assert.deepEqual(walls[0].normal, [0, 0, 1]);
+  assert.equal(chainWalls(walls[0], walls).length, 4);
+});
+
+test('broken or hostile room data is refused', () => {
+  const room = packRoom(DEMO_ROOM, [0, 1.5, 0], DEMO_ROOM[0]);
+  assert.equal(fromCode('not a room'), null);
+  for (const bad of [null, {}, { ...room, wall: 99 }, { ...room, head: [0, 'x', 0] }, { ...room, planes: Array(500).fill(room.planes[0]) }]) {
+    assert.equal(checkRoom(bad), null);
+  }
+  assert.equal(packRoom(DEMO_ROOM, [0, 1.5, 0], { label: 'wall', points: [] }), null);
+});
+
+test('straightening maps the marked corners onto the wall corners', () => {
+  const corners = [[120, 80], [900, 140], [950, 700], [60, 760]];
+  const map = quadMapper(corners);
+  [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
+    map(u, v).forEach((value, axis) => assert.ok(Math.abs(value - corners[i][axis]) < 1e-6));
+  });
 });
 
 test('falling opens the paraglider and lands gently', () => {

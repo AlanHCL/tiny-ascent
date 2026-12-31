@@ -71,6 +71,19 @@ highlighted walls are the ones it will use), or the **Walls** button on the web
 page, or add `?walls=all` to the address. It starts on the wall you choose and
 goes to the right, so it needs a scan where the walls meet at the corners.
 
+## Your own room on the web page
+
+1. On the Quest, press **Start in my room** and choose a wall. The scan is saved
+   in that browser, and the web page then shows your room when you leave AR.
+2. To use a phone, open **Saved room**, then **Copy room link** (or **Save room
+   file**) and open it on the phone.
+3. On the phone, add a photo of each wall and drag the four dots to the wall's
+   corners. The photo is straightened to fit that wall.
+
+The headset scan holds shapes only. The room link and file contain your room's
+measurements, so share them only with people you are happy to see them. Photos
+stay in the browser where you added them.
+
 ## Animals
 
 A Yeti stands on a ledge near the highest doorway and throws snowballs, which
