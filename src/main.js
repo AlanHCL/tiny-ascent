@@ -13,9 +13,10 @@ import { packRoom, savedWalls } from './saved.js';
 import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone } from './myroom.js';
 import { createRoomView } from './roomview.js';
 import { createMenu } from './menu.js';
+import { tidyRoom } from './tidy.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '11'; // shown on screen; raise it with each release
+const VERSION = '12'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -301,6 +302,7 @@ function readPlanes(xrFrame) {
       label: plane.semanticLabel ?? (plane.orientation === 'vertical' ? 'wall' : ''),
       points: plane.polygon.map((p) => v.set(p.x, p.y, p.z).applyMatrix4(m).toArray()),
       normal: new THREE.Vector3(0, 1, 0).transformDirection(m).toArray(),
+      changed: plane.lastChangedTime,
     });
   }
   return planes;
@@ -326,7 +328,8 @@ function updatePicking(xrFrame, input) {
   const xrCamera = renderer.xr.getCamera();
   const head = new THREE.Vector3().setFromMatrixPosition(xrCamera.matrixWorld);
   const forward = new THREE.Vector3(0, 0, -1).transformDirection(xrCamera.matrixWorld);
-  const planes = readPlanes(xrFrame);
+  const reported = readPlanes(xrFrame);
+  const planes = tidyRoom(reported, head.toArray());
   const surfaces = planes.filter((p) => p.label === 'wall');
   const framed = (p, minWidth) => {
     const f = wallFrame(p, head.toArray(), minWidth);
@@ -340,7 +343,7 @@ function updatePicking(xrFrame, input) {
   const waited = performance.now() - pickStarted;
 
   // With no scan yet, ask the headset to run Space Setup (allowed once per session).
-  if (input.jumpPressed || (!planes.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
+  if (input.jumpPressed || (!reported.length && waited > 2500 && !captureAsked && session.initiateRoomCapture)) {
     scanRoom();
   }
   const fallback = !walls.length && waited > 4000;
@@ -383,7 +386,7 @@ function updatePicking(xrFrame, input) {
       : 'Looking for your walls...';
   const seen = planes.filter((p) => p.label === 'wall').length;
   const extent = allAround ? `all round the room (${route.length || walls.length} walls)` : 'one wall';
-  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan the room again'}\n${seen} walls, ${planes.length - seen} other surfaces (v${VERSION})`);
+  prompt.setText(`${message}\nB: ${extent}\n${scanNote || 'A: scan the room again'}\nUsing ${seen} of ${reported.filter((p) => p.label === 'wall').length} walls reported (v${VERSION})`);
 
   if (input.selectPressed && aimed) {
     placeWall(aimed.wall, joinable, planes);
@@ -582,10 +585,10 @@ renderer.setAnimationLoop((now, xrFrame) => {
     lightWall(place(character.root, player.x, player.y, PLATFORM_DEPTH * (0.55 - 0.47 * inDoor)));
 
     best = Math.max(best, player.grounded ? player.y : 0);
-    const controls = session ? 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Menu or Y: options'
+    const controls = session ? 'Stick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options'
       : 'Arrows: move, up: door, down: drop  Space: jump  F: axe\nShift: run  R: restart  N: new level  C: camera';
     sign.setText(player.won
-      ? `You reached the top!\n${session ? 'Menu or Y: play again' : 'R: play again   N: new level'}`
+      ? `You reached the top!\n${session ? 'Y: menu to play again' : 'R: play again   N: new level'}`
       : `Height ${Math.round(best * 100)} / ${Math.round(level.goal.y * 100)} cm${strip.frames.length > 1
         ? `  |  wall ${locate(strip, player.x, 0, 0).wall + 1} of ${strip.frames.length}` : ''}\n${controls}`);
   }

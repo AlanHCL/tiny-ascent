@@ -47,7 +47,7 @@ and other surfaces the headset is reporting.
 | Enter a cave | B | Up or W | Stick up |
 | Drop off a ledge | Pull the thumbstick down | Down or S | D-pad down |
 | Restart | In the menu | R | Start |
-| Options menu | Left menu button or Y | | | |
+| Options menu | Y | | | |
 | New level | | N | Y |
 | Music on or off | Press a thumbstick in | M | |
 
@@ -87,11 +87,17 @@ stay in the browser where you added them.
 
 ## The options menu
 
-In AR, press the left **menu** button, or **Y** if the headset keeps that button
-for itself. The game pauses. Point and pull the trigger, or move with the stick
+In AR, press **Y**. (The Quest keeps the menu button for its own menu.) The game pauses. Point and pull the trigger, or move with the stick
 and press A, to carry on, restart, choose a wall or rescan, switch between one
 wall and all round, turn music on or off, or leave AR. To go back into AR, press
 **Start in my room** on the web page.
+
+## If walls overlap
+
+The headset can report other rooms and older scans along with this one. The game
+uses the floor you are standing on to pick your room and keeps the newest of any
+overlapping walls. To remove the extras for good, delete old rooms in the
+headset's Space Setup settings and scan once.
 
 ## Animals
 
