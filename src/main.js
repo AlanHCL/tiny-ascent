@@ -10,13 +10,13 @@ import { createMusic } from './music.js';
 import { createEnemies, stepEnemies } from './enemies.js';
 import { createAnimals } from './animals.js';
 import { packRoom, savedWalls } from './saved.js';
-import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone, prefersMine, preferMine } from './myroom.js';
+import { createRoomPanel, loadRoom, saveRoom, photoFor, takeRoomFromLink, isPhone, isHeadset, prefersMine, preferMine } from './myroom.js';
 import { createRoomView } from './roomview.js';
 import { createMenu } from './menu.js';
 import { tidyRoom } from './tidy.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '13'; // shown on screen; raise it with each release
+const VERSION = '14'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -189,8 +189,54 @@ for (const plane of DEMO_ROOM.slice(DEMO_PLANES.length)) {
 }
 scene.add(demoSides);
 
-let follow = params.has('follow');
-addEventListener('keydown', (e) => { if (e.code === 'KeyC') follow = !follow; });
+// How much of the wall the flat view shows: half the height and width to fit, in metres.
+// AR is never zoomed: there you just walk closer.
+const ZOOMS = [['Near', 0.42], ['Medium', 0.7], ['Whole wall', Infinity]];
+// Small screens start near; there is room to see more on a tablet or computer.
+let zoom = Math.min(innerWidth, innerHeight) < 600 ? 0.42 : 0.7;
+const zoomName = () => ZOOMS.reduce((best, z) => (Math.abs(z[1] - zoom) < Math.abs(best[1] - zoom) || zoom === z[1] ? z : best), ZOOMS[0])[0];
+const showZoom = () => { $('zoom').textContent = `\u{1F50D} ${zoomName()}`; };
+function nextZoom() {
+  const i = ZOOMS.findIndex((z) => z[0] === zoomName());
+  zoom = ZOOMS[(i + 1) % ZOOMS.length][1];
+  showZoom();
+}
+$('zoom').addEventListener('click', nextZoom);
+showZoom();
+addEventListener('keydown', (e) => { if (e.code === 'KeyC') nextZoom(); });
+
+// Pinching the picture zooms too.
+const fingers = new Map();
+let spread = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => fingers.set(e.pointerId, e));
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  renderer.domElement.addEventListener(type, (e) => { fingers.delete(e.pointerId); spread = 0; });
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, e);
+  if (fingers.size !== 2) return;
+  const [a, b] = [...fingers.values()];
+  const now = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (spread > 0 && now > 0) {
+    zoom = Math.max(0.3, Math.min(1.6, (Number.isFinite(zoom) ? zoom : 1.6) * (spread / now)));
+    showZoom();
+  }
+  spread = now;
+});
+
+/** The flat view sits below the top bar and, on upright screens, above the controls. */
+function fitView() {
+  if (renderer.xr.isPresenting) return;
+  const top = $('topbar').offsetHeight;
+  const bottom = innerHeight > innerWidth && $('pad').offsetHeight ? $('pad').offsetHeight + 12 : 0;
+  const height = Math.max(120, innerHeight - top - bottom);
+  camera.aspect = innerWidth / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, height);
+  renderer.domElement.style.top = `${top}px`;
+}
+addEventListener('resize', fitView);
 
 const focus = new THREE.Vector3(0, 1.22, -1.5);
 const eye = new THREE.Vector3(0, 1.22, 1);
@@ -198,39 +244,34 @@ const target = new THREE.Vector3();
 const wanted = new THREE.Vector3();
 function updatePreviewCamera(dt) {
   const around = strip.frames.length > 1;
-  if (follow || around) {
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const whole = !Number.isFinite(zoom);
+  if (!whole || around) {
     // Look at the climber from in front of whichever wall he is on.
-    let x = player.x;
-    if (!follow) {
-      // Stay clear of the side walls, or they get between the camera and the climber.
-      const i = locate(strip, x, 0, 0).wall;
-      const margin = Math.min(0.9, strip.frames[i].width / 2);
-      x = strip.starts[i] + Math.max(margin, Math.min(strip.frames[i].width - margin, x - strip.starts[i]));
-    }
-    const spot = locate(strip, x, player.y + 0.1, PLATFORM_DEPTH / 2);
-    const normal = strip.frames[spot.wall].normal;
+    const distance = whole ? 2.3 : Math.max(zoom / half, zoom / (half * camera.aspect));
+    const seenX = distance * half * camera.aspect;
+    const seenY = distance * half;
+    const i = locate(strip, player.x, 0, 0).wall;
+    const { width } = strip.frames[i];
+    // Do not look far past the ends of the wall or below the floor.
+    const margin = Math.min(whole ? 0.9 : seenX * 0.8, width / 2);
+    const x = strip.starts[i] + Math.max(margin, Math.min(width - margin, player.x - strip.starts[i]));
+    const y = Math.max(player.y + 0.08, seenY - 0.14);
+    const spot = locate(strip, x, y, PLATFORM_DEPTH / 2);
     target.set(...spot.position);
-    wanted.set(...spot.position).addScaledVector(new THREE.Vector3(...normal), follow ? 1.1 : 2.3);
+    wanted.copy(target).addScaledVector(new THREE.Vector3(...strip.frames[spot.wall].normal), distance);
   } else {
     // Far enough back to fit the whole wall whatever the window shape.
-    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const { origin, right, normal, width, height } = strip.frames[0];
-    const fit = Math.max((height / 2 + 0.32) / half, (width / 2 + 0.65) / (half * camera.aspect));
+    const fit = Math.max((height / 2 + 0.2) / half, (width / 2 + 0.1) / (half * camera.aspect));
     target.set(origin[0] + (right[0] * width) / 2, height / 2 + 0.02, origin[2] + (right[2] * width) / 2);
     wanted.copy(target).addScaledVector(new THREE.Vector3(...normal), fit);
   }
-  focus.lerp(target, Math.min(1, dt * 4));
-  eye.lerp(wanted, Math.min(1, dt * 4));
+  focus.lerp(target, Math.min(1, dt * 5));
+  eye.lerp(wanted, Math.min(1, dt * 5));
   camera.position.copy(eye);
   camera.lookAt(focus);
 }
-
-addEventListener('resize', () => {
-  if (renderer.xr.isPresenting) return;
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
 
 // ---------- headset ----------
 
@@ -526,7 +567,8 @@ function showRoomChoice() {
   $('room-mine').setAttribute('aria-pressed', showMine && Boolean(saved));
   $('room-default').setAttribute('aria-pressed', !(showMine && saved));
   $('room-note').textContent = saved ? 'Your scanned room is saved in this browser.'
-    : 'To add your room, start AR on a Quest and choose a wall, or load a room file.';
+    : document.body.classList.contains('has-ar') ? 'To add your room, start AR and choose a wall, or load a room file.'
+      : 'To add your room, load a room file or open a room link made on a headset.';
 }
 
 function chooseRoom(mine) {
@@ -547,12 +589,14 @@ const paused = () => !session && ['splash', 'saved', 'camera', 'crop'].some((id)
 function openSplash() {
   $('splash').hidden = false;
   $('topbar').hidden = $('pad').hidden = $('actions').hidden = true;
+  fitView();
   showRoomChoice();
 }
 
 function closeSplash() {
   $('splash').hidden = true;
   $('topbar').hidden = $('pad').hidden = $('actions').hidden = false;
+  fitView();
   $('play').textContent = 'Resume';
   document.activeElement?.blur(); // so that Space jumps rather than pressing a hidden button
 }
@@ -572,8 +616,11 @@ addEventListener('keydown', (e) => {
 });
 
 navigator.xr?.isSessionSupported('immersive-ar').then((ok) => {
-  if (!ok) return;
+  // Phones can offer AR too, but this game needs a headset's controllers and room scan.
+  if (!ok || (isPhone() && !isHeadset())) return;
+  document.body.classList.add('has-ar');
   $('enter').hidden = false;
+  showRoomChoice();
   $('enter').addEventListener('click', enterAR);
 });
 
@@ -643,7 +690,8 @@ renderer.setAnimationLoop((now, xrFrame) => {
       sign.setText(player.won ? 'You reached the top!\nY: menu to play again'
         : `${height}\nStick: move  A: jump  B: cave\nGrip: run  Trigger: axe  Y: options`);
     } else {
-      const text = player.won ? 'You reached the top!' : height;
+      // Narrow screens have room for the numbers only.
+      const text = player.won ? 'You reached the top!' : innerWidth < 480 ? height.replace('Height ', '') : height;
       if ($('hud').textContent !== text) $('hud').textContent = text;
     }
   }

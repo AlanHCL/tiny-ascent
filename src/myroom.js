@@ -6,7 +6,8 @@ import { straighten } from './photo.js';
 const ROOM = 'tinyAscent.room';
 const PHOTO = 'tinyAscent.photo.';
 const $ = (id) => document.getElementById(id);
-export const isPhone = () => matchMedia('(pointer: coarse)').matches && !/OculusBrowser|Quest/.test(navigator.userAgent);
+export const isHeadset = () => /OculusBrowser|Quest|PicoBrowser/.test(navigator.userAgent);
+export const isPhone = () => matchMedia('(pointer: coarse)').matches && !isHeadset();
 
 const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } };
@@ -49,7 +50,9 @@ export function createRoomPanel({ isShowing, onChange }) {
     const room = loadRoom();
     const walls = room ? savedWalls(room) : [];
     $('saved-intro').textContent = !room
-      ? 'No room saved yet. Press "Start in my room" on the headset and choose a wall, or load a room file.'
+      ? document.body.classList.contains('has-ar')
+        ? 'No room saved yet. Press "Start in my room" and choose a wall, or load a room file.'
+        : 'No room saved yet. Load a room file, or open a room link, made on a headset.'
       : isPhone() ? 'Now add a photo of each wall. Stand facing it and fit the whole wall in the picture.'
         : 'Your room is saved. Open it on a phone to add photos of the walls.';
     $('saved-show').hidden = !room;
