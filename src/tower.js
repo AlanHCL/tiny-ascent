@@ -1,6 +1,7 @@
 // Tower mode: the meshes for a mountain in the middle of the floor, with the climb wrapped round it.
 import * as THREE from 'three';
-import { makeRng } from './level.js';
+import { cliff, clearOf, noise3, smooth } from './noise.js';
+import { surface } from './surface.js';
 import { towerLocate, towerAngle, towerRadius } from './towershape.js';
 
 /** Splits triangles that are long round the tower, so that they curve with it. */
@@ -52,42 +53,58 @@ export function bend(group, tower) {
   return group;
 }
 
-const ROCK_DARK = new THREE.Color(0x3a404c);
-const ROCK_LIGHT = new THREE.Color(0x7d8693);
-const SNOW = new THREE.Color(0xeef4fb);
+const ROCK_DARK = new THREE.Color(0x2f3541);
+const ROCK_LIGHT = new THREE.Color(0x7d8592);
+const ROCK_WARM = new THREE.Color(0x6b5c4e);
+const PEAK = 0.62; // how far the summit rises above the climb
 
-/** The mountain itself: craggy rock just inside the ledges, rising to a snowy peak. */
-export function buildMountain(tower) {
-  const rng = makeRng(11);
-  const around = 72;
-  const up = 44;
-  const peak = tower.height + 0.45;
+/** The mountain itself: banded, gullied rock just inside the ledges, rising to a snowy peak. */
+export function buildMountain(tower, { platforms = [], doors = [] } = {}) {
+  const around = 200;
+  const up = 150;
+  const top = tower.height + PEAK;
+  const cut = cliff(11);
+  const shade = noise3(15);
+  const clear = clearOf(platforms, doors, tower.width);
   const geometry = new THREE.CylinderGeometry(1, 1, 1, around, up, true);
   const position = geometry.attributes.position;
-  const rough = Array.from({ length: (up + 1) * around }, () => rng());
   const colours = new Float32Array(position.count * 3);
   const colour = new THREE.Color();
   for (let i = 0; i < position.count; i++) {
     const row = Math.round((0.5 - position.getY(i)) * up); // 0 at the top
     const column = i % (around + 1);
-    const n = rough[row * around + (column % around)];
-    const y = (1 - row / up) * peak;
-    const above = Math.max(0, (y - tower.height) / (peak - tower.height));
-    // Only ever inwards, so the rock never swallows a ledge.
-    const radius = Math.max(0.015, (towerRadius(tower, y) - 0.008 - n * 0.035) * (1 - above ** 0.8));
-    const angle = (column / around) * Math.PI * 2;
-    position.setXYZ(i, Math.sin(angle) * radius, y + (rng() - 0.5) * 0.012 * (column % around ? 1 : 0), Math.cos(angle) * radius);
-    const snowy = y > tower.height - 0.05 + n * 0.2 || n > 0.93;
-    if (snowy) colour.copy(SNOW);
-    else colour.lerpColors(ROCK_DARK, ROCK_LIGHT, n * 0.8 + (y / peak) * 0.2);
-    colour.toArray(colours, i * 3);
+    const y = (1 - row / up) * top;
+    const turn = (column === around ? 0 : column / around);
+    const [sin, cos] = [Math.sin(turn * Math.PI * 2), Math.cos(turn * Math.PI * 2)];
+    const above = Math.max(0, (y - tower.height) / PEAK);
+    const deep = cut(sin * 0.5, y, cos * 0.5);
+    // Only ever inwards, so the rock never swallows a ledge, and out to meet each one.
+    const x = (((turn * Math.PI * 2 - tower.angle0) / (Math.PI * 2)) % 1 + 1) % 1 * tower.width;
+    const free = y > tower.height + 0.1 ? 1 : clear(x, y);
+    let radius = towerRadius(tower, y) - 0.006 - deep * 0.15 * (0.1 + 0.9 * free);
+    // The summit: ridges running up to a leaning point.
+    const ridge = Math.abs(shade(sin * 2.4 + 5, above * 1.2, cos * 2.4) - 0.5) * 2;
+    radius = Math.max(0.002, radius * (1 - above ** 0.75) * (1 - ridge * 0.5 * Math.min(1, above * 3) * (1 - above)));
+    const lean = above ** 1.5 * 0.07;
+    position.setXYZ(i, sin * radius + lean, y, cos * radius - lean * 0.6);
+    colour.lerpColors(ROCK_DARK, ROCK_LIGHT, shade(sin * 4, y * 9, cos * 4) * 0.7 + (1 - deep) * 0.35);
+    colour.lerp(ROCK_WARM, smooth(0.5, 0.75, shade(sin * 1.6, y * 3 + 8, cos * 1.6)) * 0.55);
+    colour.multiplyScalar((1.12 - deep * 0.75) * (0.72 + 0.28 * smooth(0, 0.25, y))).toArray(colours, i * 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, roughness: 0.95, side: THREE.DoubleSide,
-  }));
+  // The first and last columns are the same place, so give them the same light.
+  const normal = geometry.attributes.normal;
+  for (let row = 0; row <= up; row++) {
+    const [a, b] = [row * (around + 1), row * (around + 1) + around];
+    const joined = [0, 1, 2].map((k) => normal.getComponent(a, k) + normal.getComponent(b, k));
+    const size = Math.hypot(...joined) || 1;
+    for (const v of [a, b]) normal.setXYZ(v, ...joined.map((n) => n / size));
+  }
+  const mesh = new THREE.Mesh(geometry, surface(new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.93, side: THREE.DoubleSide,
+  }), { size: 0.3, tone: 0.5, bump: 0.6, stretch: [1, 0.7, 1], snow: [0.92, 0.0, tower.height + PEAK * 0.4] }));
   mesh.position.set(tower.center[0], 0, tower.center[2]);
-  mesh.receiveShadow = true;
+  mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

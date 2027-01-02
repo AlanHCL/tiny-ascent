@@ -112,6 +112,9 @@ that tunnel through to the far side. On the web page choose **Tower** on the
 splash screen. In AR open the options (**Y**), pick **Tower mode**, then point at
 the floor and pull the trigger, or press **A** for the middle of the room.
 
+The mountain turns so that the climber stays in front of you, so you can play sitting
+down. To walk round it yourself, switch off **Tower faces you** in the options (**Y**).
+
 ## Marking your walls
 
 Point a controller at the floor where one end of a wall starts (its bottom corner)
@@ -141,6 +144,7 @@ you back, and off the ledge if you are near the edge. Restarting brings them bac
   clear, and furniture tops that act as ledges.
 - `src/level.js` lays a route to the top where every jump is in reach, adds door
   pairs, then scatters side platforms.
+- `src/surface.js` and `src/noise.js` give the rock, snow, fur and cloth their detail.
 - `src/physics.js` handles running, jumping, doors and gliding.
 
 `npm test` has a bot play the generated routes with the real physics.

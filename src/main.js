@@ -4,7 +4,8 @@ import { createPlayer, stepPlayer } from './physics.js';
 import { DEMO_PLANES, DEMO_ROOM, wallFrame } from './room.js';
 import { chainWalls, makeStrip, locate, stripFeatures, sliceLevel } from './strip.js';
 import { createCharacter } from './character.js';
-import { createScenery } from './scenery.js';
+import { createScenery, createSnowfall } from './scenery.js';
+import { lightScene } from './surface.js';
 import { buildRockFace } from './rockface.js';
 import { createCelebration } from './celebration.js';
 import { buildLevel, createSign, PLATFORM_DEPTH } from './world.js';
@@ -21,7 +22,7 @@ import { createHands } from './hands.js';
 import { floorHit, addCorner, markedPlanes, HEIGHTS } from './marking.js';
 
 const $ = (id) => document.getElementById(id);
-const VERSION = '27'; // shown on screen; raise it with each release
+const VERSION = '28'; // shown on screen; raise it with each release
 $('version').textContent = `Version ${VERSION}`;
 
 // Fetches every file again, past the browser's cache, then reloads the page.
@@ -58,13 +59,17 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
+renderer.xr.setFoveation(1); // spend less on the edges of the headset's view
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 30);
-scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x4a4f63, 1.9));
+lightScene(renderer, scene);
+const haze = new THREE.Fog(0x8e7f9c, 6, 19); // web view only
+const snowfall = createSnowfall();
+scene.add(snowfall.object);
 
 const stage = new THREE.Group(); // everything that belongs to the game
 scene.add(stage);
@@ -85,7 +90,7 @@ function endCelebration() {
 }
 
 // The sun follows the climber from wall to wall, casting soft shadows onto the one he is on.
-const sun = new THREE.DirectionalLight(0xfff3e0, 1.9);
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.radius = 3;
@@ -154,6 +159,7 @@ let mountain = false;
 function newLevel() {
   for (const group of wallGroups.children) group.traverse((o) => o.geometry?.dispose());
   wallGroups.clear();
+  turnStage(0);
   const size = { width: strip.width, height: strip.height, seed };
   level = strip.tower ? generateTower(size)
     : generateLevel({ ...size, ...features, tour: strip.frames.length > 1, seams: strip.seams });
@@ -165,7 +171,7 @@ function newLevel() {
       new THREE.Vector3(...f.right), new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.normal),
     ).setPosition(...f.origin);
     const slice = sliceLevel(level, strip, i);
-    const mesh = buildLevel(slice);
+    const mesh = buildLevel(slice, mountain ? 0.03 : 0);
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(f.width, f.height), shadowMaterial);
     catcher.position.set(f.width / 2, f.height / 2, 0.0015);
     catcher.receiveShadow = true;
@@ -173,26 +179,52 @@ function newLevel() {
     if (mountain) {
       catcher.visible = false; // the rock takes the shadows itself
       const joined = strip.frames.length > 1;
-      group.add(buildRockFace(f.width, f.height, slice.platforms.filter((p) => p.kind === 'furniture'), PLATFORM_DEPTH,
-        { joined, seed: i * 17 }));
+      group.add(buildRockFace(f.width, f.height, { platforms: slice.platforms, doors: slice.doors, depth: PLATFORM_DEPTH, joined, seed: i * 17 }));
     }
     wallGroups.add(group);
     return mesh;
   });
   litWall = -1;
   const first = strip.frames[0].width;
-  if (strip.tower) sign.position.set(strip.tower.center[0], strip.height + 0.65, strip.tower.center[2]);
+  if (strip.tower) sign.position.set(strip.tower.center[0], strip.height + 0.82, strip.tower.center[2]);
   else place(sign, Math.min(first - 0.32, Math.max(0.32, first / 2)), strip.height + 0.12, 0.02);
   restart();
 }
 
 /** The mountain, its ledges and caves wrapped round it, and the flag on top. */
 function buildTowerMeshes() {
-  const ledges = bend(buildLevel({ platforms: level.platforms, doors: level.doors, goal: null }), strip.tower);
+  const ledges = bend(buildLevel({ platforms: level.platforms, doors: level.doors, goal: null }, 0.03), strip.tower);
   const flag = buildLevel({ platforms: [], doors: [], goal: { x: 0, y: 0 } });
   place(flag, level.goal.x, level.goal.y, 0);
-  wallGroups.add(buildMountain(strip.tower), ledges, flag);
+  wallGroups.add(buildMountain(strip.tower, level), ledges, flag);
   return [flag];
+}
+
+// ---------- turning the tower in the headset ----------
+
+const TURN = 'tinyAscent.turn';
+let towerTurns = true; // whether the mountain turns to keep the climber in front of you
+try { towerTurns = localStorage.getItem(TURN) !== 'off'; } catch { /* storage is unavailable */ }
+const TURN_SLACK = 0.2; // radians he can wander before it follows, so that it is not always on the move
+
+/** Turns everything in the game by `angle` about the middle of the tower. */
+function turnStage(angle) {
+  stage.rotation.y = angle;
+  const [x, , z] = strip?.tower?.center ?? [0, 0, 0];
+  stage.position.set(x - x * Math.cos(angle) - z * Math.sin(angle), 0, z + x * Math.sin(angle) - z * Math.cos(angle));
+}
+
+function followClimber(dt) {
+  const [x, , z] = strip.tower.center;
+  const { head } = headPose();
+  if (towerTurns) {
+    const you = Math.atan2(head.x - x, head.z - z);
+    const off = you - towerAngle(strip.tower, player.x) - stage.rotation.y;
+    const gap = Math.atan2(Math.sin(off), Math.cos(off));
+    const beyond = Math.sign(gap) * Math.max(0, Math.abs(gap) - TURN_SLACK);
+    if (beyond) turnStage(stage.rotation.y + beyond * Math.min(1, dt * 3.5));
+  }
+  sign.rotation.y = Math.atan2(head.x - x, head.z - z) - stage.rotation.y; // always readable
 }
 
 /** Puts a tower on the floor at `spot`, its start facing `viewer`. */
@@ -613,7 +645,18 @@ function openMenu() {
       { label: 'Restart the climb', run: then(restart) },
       { label: 'New layout', run: then(() => { seed++; newLevel(); }) },
     );
-    if (strip.tower) items.push({ label: 'Back to walls', run: then(backToWalls) });
+    if (strip.tower) {
+      items.push(
+        {
+          label: `Tower faces you: ${towerTurns ? 'on' : 'off'} (change)`,
+          run: then(() => {
+            towerTurns = !towerTurns;
+            try { localStorage.setItem(TURN, towerTurns ? 'on' : 'off'); } catch { /* not kept */ }
+          }),
+        },
+        { label: 'Back to walls', run: then(backToWalls) },
+      );
+    }
     items.push(
       { label: strip.tower ? 'Move the tower' : 'Tower mode', run: then(startPlacing) },
       { label: marked ? 'Mark the walls again' : 'Mark walls', run: then(startMarking) },
@@ -666,6 +709,7 @@ async function enterAR() {
     return;
   }
   scenery.visible = false;
+  scene.fog = null;
   startMarking();
   session.addEventListener('end', () => {
     session = null;
@@ -692,6 +736,7 @@ let webTower = false; // the Wall / Tower choice on the web page
 function showPreview() {
   const saved = showMine && !webTower ? loadRoom() : null;
   scenery.visible = true;
+  scene.fog = haze;
   if (webTower) {
     placeTower([0, 0, 0], [0, 1.5, 3]);
     return;
@@ -806,6 +851,7 @@ showMine = prefersMine();
 showPreview();
 openSplash();
 
+const snowSpot = new THREE.Vector3();
 const FIXED = 1 / 120;
 let previous = null;
 let accumulator = 0;
@@ -885,9 +931,19 @@ renderer.setAnimationLoop((now, xrFrame) => {
     }
   }
 
+  if (session && mode === 'playing' && strip.tower && !menu.open) followClimber(dt);
   if (!renderer.xr.isPresenting) updatePreviewCamera(dt);
+  snowfall.object.visible = mode === 'preview' || mode === 'playing';
+  if (snowfall.object.visible) {
+    // In a room the flakes keep to a small cloud in front of the wall, round the climber.
+    const depth = session && !strip.tower ? 0.25 : 0;
+    stage.updateMatrixWorld();
+    snowSpot.set(...locate(strip, player.x, player.y + 0.1, depth).position).applyMatrix4(stage.matrixWorld);
+    const pixels = session ? (session.renderState.baseLayer?.framebufferHeight ?? 1800) / 2 : renderer.domElement.height / 2;
+    snowfall.update(now / 1000, snowSpot, session ? (strip.tower ? [1.5, 1, 1.5] : [0.5, 1, 0.5]) : [2.6, 1.8, 2.6], pixels);
+  }
   renderer.render(scene, camera);
 });
 
 // Read-only hook for automated tests.
-window.tinyAscent = { get state() { return { mode, level, player, strip, frame: strip.frames[0], features, enemies }; } };
+window.tinyAscent = { get state() { return { mode, level, player, strip, frame: strip.frames[0], features, enemies, turn: stage.rotation.y }; } };

@@ -1,20 +1,23 @@
 import * as THREE from 'three';
 import { DOOR_TIME, ATTACK_TIME } from './physics.js';
+import { surface } from './surface.js';
 import { mat, part, ball, box, rod, ring, spike, shaped, segment, bake } from './model.js';
 
 // A 15 cm alpinist with adult proportions: helmet, goggles, shell jacket, harness, crampons and ice axe.
 export const HEIGHT = 0.15;
 
 const SKIN = mat(0xb9805c, { roughness: 0.65 });
-const BEARD = mat(0x2e2019, { roughness: 1 });
-const SHELL = mat(0xb03a26, { roughness: 0.6, emissive: 0x240906 });
+const BEARD = surface(mat(0x3a281d, { roughness: 1 }), { size: 0.02, tone: 0.7, bump: 0.8, stretch: [1, 0.3, 1] });
+// Creased cloth, scuffed leather and so on.
+const worn = (color, extra, tone = 0.22, bump = 0.45, size = 0.05) => surface(mat(color, extra), { size, tone, bump });
+const SHELL = worn(0xa83020, { roughness: 0.55 }, 0.25, 0.5, 0.07);
 const PANEL = mat(0x23262c, { roughness: 0.65 });
-const TROUSERS = mat(0x2f3430);
-const LEATHER = mat(0x2a1e16, { roughness: 0.55 });
-const HELMET = mat(0xe08a1e, { roughness: 0.35, emissive: 0x2a1600 });
+const TROUSERS = worn(0x343a38, {}, 0.3, 0.5, 0.06);
+const LEATHER = worn(0x3a2819, { roughness: 0.5 }, 0.4, 0.4, 0.03);
+const HELMET = mat(0xe8871a, { roughness: 0.25 });
 const STRAP = mat(0x14161a);
 const WEB = mat(0xc98a2b);
-const PACK = mat(0x3d4a35);
+const PACK = worn(0x4a5c3c, {}, 0.25, 0.5, 0.04);
 const PAD = mat(0x4a5560);
 const ROPE = mat(0x2f6f8f, { roughness: 0.6 });
 const STEEL = mat(0xaab4bd, { metalness: 0.75, roughness: 0.3 });
@@ -46,8 +49,8 @@ function boot(foot) {
   part(foot, ring(0.0069, 0.0008), WEB, 0, 0.016, 0).rotation.x = Math.PI / 2;
   part(foot, ball(0.0076, 18), LEATHER, 0, 0.001, 0).scale.set(1, 0.85, 1);
   part(foot, ball(0.0072, 18), LEATHER, 0, -0.0012, 0.0085).scale.set(1, 0.68, 1.45);
-  part(foot, box(0.0155, 0.0024, 0.028), STRAP, 0, -0.0062, 0.005);
-  part(foot, box(0.0165, 0.001, 0.02), STEEL, 0, -0.0077, 0.006);
+  part(foot, ball(0.0078, 18), STRAP, 0, -0.0058, 0.0055).scale.set(0.95, 0.24, 1.85); // the sole
+  part(foot, box(0.0125, 0.001, 0.018), STEEL, 0, -0.0077, 0.006);
   for (const x of [-0.0065, 0.0065]) {
     for (const z of [-0.004, 0.004, 0.012]) part(foot, spike(0.0012, 0.004, 4), STEEL, x, -0.0095, z).rotation.x = Math.PI;
     part(foot, spike(0.0012, 0.006, 4), STEEL, x * 0.7, -0.0068, 0.0205).rotation.x = Math.PI / 2;

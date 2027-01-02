@@ -1,32 +1,40 @@
 import * as THREE from 'three';
 import { DEATH_TIME, SNOWBALL_RADIUS, WIND_UP } from './enemies.js';
 import { PLATFORM_DEPTH } from './world.js';
-import { mat, part, ball, box, rod, spike, segment, fur, bake } from './model.js';
+import { surface } from './surface.js';
+import { mat, part, ball, box, spike, segment as limb, fur, bake } from './model.js';
 
 // Wolves, bears and the Yeti. Each faces +x and stands with its feet at the origin.
-const GREY = mat(0x5d6066);
-const SADDLE = mat(0x2e2f34);
-const PALE = mat(0xb4b2ac);
-const BROWN = mat(0x4a2f1c);
-const UMBER = mat(0x34200f);
-const TAN = mat(0x8c6844);
+// Animals are small and many, so their limbs are made of fewer pieces than the climber's.
+const segment = (...size) => limb(...size, 2, 12);
+
+/** Fur: fine streaks running along `stretch`, under the tufts. */
+const hair = (color, stretch = [0.35, 1, 1]) => surface(mat(color, { roughness: 0.9 }), { size: 0.045, tone: 0.55, bump: 0.7, stretch });
+const GREY = hair(0x5d6066);
+const SADDLE = hair(0x2e2f34);
+const PALE = hair(0xb4b2ac);
+const BROWN = hair(0x4a2f1c);
+const UMBER = hair(0x34200f);
+const TAN = hair(0x8c6844);
 const DARK = mat(0x120e0b, { roughness: 0.45 });
 const MOUTH = mat(0x3a0f0f);
 const FANG = mat(0xe8e2cf, { roughness: 0.3 });
 const AMBER = mat(0xe39a12, { emissive: 0x6a3c00 });
 const RED = mat(0xc8261a, { emissive: 0x70100a });
 const POOF = mat(0xffffff, { emissive: 0x556070 });
-const FUR = mat(0xcfd6dc);
-const SHADE = mat(0x98a4ae);
-const HIDE = mat(0x46586a, { roughness: 0.7 });
-const HORN = mat(0x5f5140, { roughness: 0.5 });
-const SNOWBALL = mat(0xffffff, { flatShading: true, emissive: 0x334455 });
+const FUR = hair(0xdfe6ec, [1, 0.35, 1]);
+const SHADE = hair(0xa9b6c2, [1, 0.35, 1]);
+const HIDE = surface(mat(0x46586a, { roughness: 0.6 }), { size: 0.04, tone: 0.5, bump: 0.6 });
+const HORN = surface(mat(0x6b5b46, { roughness: 0.45 }), { size: 0.03, tone: 0.6, bump: 0.5, stretch: [1, 2.5, 1] });
+const SNOWBALL = surface(mat(0xffffff, { emissive: 0x1c2630 }), { size: 0.05, tone: 0.2, bump: 0.5 });
+
+const COAT = 2; // tufts for each one asked for
 
 /** An egg-shaped lump of muscle, stretched to size, with a coat of fur. */
 function mass(parent, [x, y, z], [sx, sy, sz], material, coat) {
-  const mesh = part(parent, ball(1, 18), material, x, y, z);
+  const mesh = part(parent, ball(1, 14), material, x, y, z);
   mesh.scale.set(sx, sy, sz);
-  if (coat) fur(mesh, coat.material ?? material, { seed: Math.round((x + y * 7 + z * 13) * 9999), ...coat });
+  if (coat) fur(mesh, coat.material ?? material, { seed: Math.round((x + y * 7 + z * 13) * 9999), ...coat, count: coat.count * COAT });
   return mesh;
 }
 
@@ -38,11 +46,14 @@ function legs(body, front, back, z, hip, radius, material, paw) {
     const pivot = new THREE.Group();
     pivot.position.set(lx, hip, lz);
     body.add(pivot);
-    part(pivot, segment(radius * (hind ? 1.75 : 1.35), radius * (hind ? 1.6 : 1.2), radius * 0.85, half), material);
+    const thigh = part(pivot, segment(radius * (hind ? 2 : 1.6), radius * (hind ? 1.75 : 1.35), radius * 0.85, half), material);
+    thigh.scale.z = 0.8;
+    fur(thigh, material, { count: 130, length: radius * 1.25, sweep: [-0.35, -1, 0], lie: 0.22, seed: Math.round(lx * 900 + lz * 700) + 300 });
     const knee = new THREE.Group();
     knee.position.y = -half;
     pivot.add(knee);
-    part(knee, segment(radius * 0.9, radius * 0.82, radius * 0.72, half - radius * 0.8), material);
+    const shin = part(knee, segment(radius * 0.9, radius * 0.8, radius * 0.62, half - radius * 0.8), material);
+    fur(shin, material, { count: 50, length: radius * 0.9, sweep: [-0.4, -1, 0], lie: 0.2, seed: Math.round(lx * 900 + lz * 700) + 400 });
     mass(knee, [radius * 0.45, -half + radius * 0.55, 0], [radius * 1.45, radius * 0.6, radius * 1.15], material);
     for (const toe of [-0.6, 0, 0.6]) {
       part(knee, spike(radius * 0.18, radius * 0.7, 5), DARK, radius * 1.85, -half + radius * 0.3, toe * radius).rotation.z = -Math.PI / 2 - 0.5;
@@ -118,19 +129,27 @@ function yeti(body) {
     part(body, spike(0.0015, 0.006, 6), FANG, 0.043, 0.1352, side * 0.004);
     mass(body, [0.034, 0.133, side * 0.011], [0.008, 0.011, 0.007], FUR, coat(30, FUR, 0.011));
     // Ridged horns sweeping back.
-    for (let i = 0; i < 6; i++) {
-      part(body, rod(0.0062 - i * 0.00085, 0.0085, 10), HORN, 0.012 - i * i * 0.0012, 0.172 + i * 0.006 - i * i * 0.00035, side * (0.016 + i * 0.0022))
-        .rotation.set(side * 0.4, 0, i * 0.24);
+    const curve = new THREE.CatmullRomCurve3([[0.013, 0.168, 0.014], [0.01, 0.182, 0.021], [-0.002, 0.195, 0.027], [-0.02, 0.2, 0.029], [-0.034, 0.196, 0.026]]
+      .map(([x, y, z]) => new THREE.Vector3(x, y, z * side)));
+    const horn = new THREE.TubeGeometry(curve, 48, 1, 12);
+    const at = horn.attributes.position;
+    for (let v = 0; v < at.count; v++) {
+      const t = Math.floor(v / 13) / 48;
+      const middle = curve.getPointAt(t);
+      const thick = 0.0066 * (1 - t) ** 0.7 * (1 + Math.max(0, Math.sin(t * 75)) * 0.1) + 0.0003;
+      at.setXYZ(v, ...['x', 'y', 'z'].map((axis, k) => middle[axis] + (at.getComponent(v, k) - middle[axis]) * thick));
     }
+    horn.computeVertexNormals();
+    part(body, horn, HORN);
   }
   const arms = [-1, 1].map((side) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(0, 0.128, side * 0.04);
     body.add(shoulder);
     const upper = part(shoulder, segment(0.016, 0.0165, 0.012, 0.043), FUR, 0, 0, side * 0.004);
-    fur(upper, FUR, { ...coat(90), seed: 40 + side });
+    fur(upper, FUR, { ...coat(90 * COAT), seed: 40 + side });
     const fore = part(shoulder, segment(0.0125, 0.0158, 0.01, 0.036), FUR, 0, -0.043, side * 0.006);
-    fur(fore, FUR, { ...coat(90), seed: 50 + side });
+    fur(fore, FUR, { ...coat(90 * COAT), seed: 50 + side });
     mass(shoulder, [0.001, -0.086, side * 0.006], [0.012, 0.0115, 0.011], HIDE);
     for (const z of [-0.006, 0, 0.006]) part(shoulder, spike(0.0018, 0.009, 5), DARK, 0.006, -0.098, side * 0.006 + z).rotation.x = Math.PI;
     return shoulder;
@@ -139,9 +158,9 @@ function yeti(body) {
   held.userData.loose = true; // shown and hidden on its own
   for (const side of [-1, 1]) {
     const thigh = part(body, segment(0.018, 0.019, 0.013, 0.03), FUR, -0.002, 0.062, side * 0.022);
-    fur(thigh, FUR, { ...coat(80), seed: 60 + side });
+    fur(thigh, FUR, { ...coat(80 * COAT), seed: 60 + side });
     const shin = part(body, segment(0.013, 0.015, 0.01, 0.022), FUR, 0, 0.033, side * 0.023);
-    fur(shin, FUR, { ...coat(60), seed: 70 + side });
+    fur(shin, FUR, { ...coat(60 * COAT), seed: 70 + side });
     mass(body, [0.01, 0.007, side * 0.023], [0.021, 0.0075, 0.0135], HIDE);
     for (const z of [-0.007, 0, 0.007]) part(body, spike(0.002, 0.007, 5), DARK, 0.031, 0.005, side * 0.023 + z).rotation.z = -Math.PI / 2;
   }
@@ -168,7 +187,7 @@ export function createAnimals(enemies, place) {
   });
 
   const balls = Array.from({ length: 8 }, () => {
-    const mesh = part(root, new THREE.IcosahedronGeometry(SNOWBALL_RADIUS, 1), SNOWBALL, 0, 0, 0);
+    const mesh = part(root, ball(SNOWBALL_RADIUS, 20), SNOWBALL, 0, 0, 0);
     mesh.visible = false;
     mesh.rotation.order = 'YXZ'; // turn to the wall first, then roll
     return mesh;
